@@ -1,0 +1,274 @@
+import { RefreshCw, Lock, ArrowRight } from "lucide-react";
+import { formatTokenAmount, CELO_LOCAL_STABLES } from "../../shared/corridors.js";
+import type {
+  CorridorConfig,
+  CorridorCurrencyCode,
+  NetworkMode,
+  PayoutDraft,
+  QuoteResult,
+} from "../../shared/types.js";
+
+interface PayoutFormProps {
+  mode: NetworkMode;
+  draft: PayoutDraft;
+  onChangeDraft: (next: PayoutDraft) => void;
+  corridor: CorridorConfig;
+  quote: QuoteResult | null;
+  loadingPreview: boolean;
+  loadingFirmQuote: boolean;
+  firmQuoteError: string | null;
+  hasFirmKey: boolean;
+  hasWallet: boolean;
+  onRefreshPreview: () => void;
+  onRequestFirmQuote: () => void;
+  onOpenReview: () => void;
+}
+
+const ALL_CURRENCIES: CorridorCurrencyCode[] = [
+  "cNGN",
+  "IDRX",
+  "wBRL",
+  "wARS",
+  "wMXN",
+  "wCOP",
+];
+
+export function PayoutForm({
+  mode,
+  draft,
+  onChangeDraft,
+  corridor,
+  quote,
+  loadingPreview,
+  loadingFirmQuote,
+  firmQuoteError,
+  hasFirmKey,
+  hasWallet,
+  onRefreshPreview,
+  onRequestFirmQuote,
+  onOpenReview,
+}: PayoutFormProps) {
+  const quoteBadge =
+    quote?.mode === "firm_quote"
+      ? { label: "Firm Quote (Reserved)", cls: "pill-mint" }
+      : quote?.mode === "live_preview"
+        ? { label: "Live Textile Preview", cls: "pill-mint" }
+        : { label: "Quote Unavailable", cls: "pill-rose" };
+
+  const expectedLocal =
+    quote && quote.buyAmountAtomic !== "0"
+      ? `${formatTokenAmount(quote.buyAmountAtomic, quote.buyDecimals, 2)} ${quote.buySymbol}`
+      : "—";
+
+  const feeFormatted =
+    quote && quote.feeAmountAtomic !== "0"
+      ? `${formatTokenAmount(quote.feeAmountAtomic, quote.sellDecimals, 4)} ${quote.sellSymbol}`
+      : `${corridor.feeBps} bps`;
+
+  const availableDepth =
+    quote?.availableSellAmountAtomic && quote.availableSellAmountAtomic !== "0"
+      ? `${formatTokenAmount(quote.availableSellAmountAtomic, quote.sellDecimals, 2)} ${quote.sellSymbol}`
+      : "—";
+
+  return (
+    <section className="card" aria-labelledby="payout-form-heading">
+      <div className="card-header">
+        <div>
+          <h2 id="payout-form-heading" className="card-title">
+            Plan freelancer payout
+          </h2>
+          <p className="card-desc">
+            Convert USD₮ via Textile FX and send local stablecoin directly to an external freelancer.
+          </p>
+        </div>
+        <span className="pill pill-muted mono">Direct Payout</span>
+      </div>
+
+      <div className="form-section-label">1. External freelancer &amp; consent</div>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="recipient-name">Freelancer name</label>
+          <input
+            id="recipient-name"
+            className="input"
+            type="text"
+            placeholder="e.g. Amara Okafor"
+            value={draft.recipientName}
+            onChange={(e) => onChangeDraft({ ...draft, recipientName: e.target.value })}
+          />
+        </div>
+
+        <div className="field">
+          <label htmlFor="recipient-wallet">Freelancer wallet address (Celo / EVM)</label>
+          <input
+            id="recipient-wallet"
+            className="input mono"
+            type="text"
+            placeholder="0x..."
+            value={draft.recipientWallet}
+            onChange={(e) => onChangeDraft({ ...draft, recipientWallet: e.target.value.trim() })}
+          />
+        </div>
+
+        <div className="field field-full" style={{ gap: 8, marginTop: 2 }}>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={draft.outsideTeamConfirmed}
+              onChange={(e) =>
+                onChangeDraft({ ...draft, outsideTeamConfirmed: e.target.checked })
+              }
+            />
+            <span>Recipient is an independent freelancer outside our team / treasury.</span>
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={draft.recipientConsentConfirmed}
+              onChange={(e) =>
+                onChangeDraft({ ...draft, recipientConsentConfirmed: e.target.checked })
+              }
+            />
+            <span>
+              Freelancer verified their wallet address and consented to receive {draft.destinationCurrency}.
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div className="form-section-label" style={{ marginTop: 16 }}>
+        2. Amount &amp; Textile FX corridor
+      </div>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="amount-usdt">Amount to send (USD₮)</label>
+          <input
+            id="amount-usdt"
+            className="input"
+            type="number"
+            min="0.01"
+            step="0.01"
+            value={draft.amountUsdt}
+            onChange={(e) => onChangeDraft({ ...draft, amountUsdt: e.target.value })}
+          />
+        </div>
+
+        <div className="field">
+          <label htmlFor="destination-currency">Destination stablecoin</label>
+          <select
+            id="destination-currency"
+            className="select"
+            value={draft.destinationCurrency}
+            disabled={mode === "bsc-testnet"}
+            onChange={(e) =>
+              onChangeDraft({
+                ...draft,
+                destinationCurrency: e.target.value as CorridorCurrencyCode,
+              })
+            }
+          >
+            {ALL_CURRENCIES.map((code) => {
+              const meta = CELO_LOCAL_STABLES[code];
+              return (
+                <option key={code} value={code}>
+                  {code} — {meta.name}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+
+        <div className="field field-full">
+          <label htmlFor="payout-note">Invoice / payout memo (optional)</label>
+          <input
+            id="payout-note"
+            className="input"
+            type="text"
+            placeholder="e.g. November product design sprint"
+            value={draft.note ?? ""}
+            onChange={(e) => onChangeDraft({ ...draft, note: e.target.value })}
+          />
+        </div>
+      </div>
+
+      {/* Live Textile FX Estimate / Firm Quote */}
+      <div className="quote-box" aria-live="polite">
+        <div className="quote-main">
+          <div>
+            <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginBottom: 2 }}>
+              Expected local payout ({corridor.chainName})
+            </div>
+            <div className="quote-payout">{expectedLocal}</div>
+          </div>
+          <span className={`pill ${quoteBadge.cls}`}>{quoteBadge.label}</span>
+        </div>
+
+        <div className="quote-meta-grid">
+          <div>
+            <span className="quote-meta-label">Effective FX Rate</span>
+            <span className="mono">{quote?.effectiveRateDisplay ?? "—"}</span>
+          </div>
+          <div>
+            <span className="quote-meta-label">Textile Fee ({corridor.feeBps} bps)</span>
+            <span className="mono">{feeFormatted}</span>
+          </div>
+          <div>
+            <span className="quote-meta-label">
+              {quote?.expiresAt ? "Firm Quote Expiry" : "Maker Liquidity Depth"}
+            </span>
+            <span className="mono">
+              {quote?.expiresAt
+                ? new Date(quote.expiresAt).toLocaleTimeString()
+                : availableDepth}
+            </span>
+          </div>
+        </div>
+
+        <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+          {loadingPreview ? "Fetching live Textile FX preview..." : quote?.note ?? "Enter a valid amount to fetch a live preview."}
+        </div>
+      </div>
+
+      {firmQuoteError && <div className="error-box">{firmQuoteError}</div>}
+
+      <div className="btn-row">
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={onRefreshPreview}
+          disabled={loadingPreview}
+        >
+          <RefreshCw size={15} />
+          <span>{loadingPreview ? "Refreshing..." : "Refresh Live Preview"}</span>
+        </button>
+
+        {mode !== "demo" && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={onRequestFirmQuote}
+            disabled={loadingFirmQuote || !hasFirmKey || !hasWallet}
+            title={
+              !hasWallet || !hasFirmKey
+                ? "Requires configured Altana wallet + Textile API key on server"
+                : "Request a signed 60s Textile FX firm quote"
+            }
+          >
+            <Lock size={15} />
+            <span>{loadingFirmQuote ? "Requesting Quote..." : "Lock Firm Quote (60s)"}</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={onOpenReview}
+          style={{ marginLeft: "auto" }}
+        >
+          <span>Review Payout</span>
+          <ArrowRight size={15} />
+        </button>
+      </div>
+    </section>
+  );
+}

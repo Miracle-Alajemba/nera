@@ -1,0 +1,825 @@
+import {
+  BNB_TESTNET,
+  CELO,
+  CELO_SEPOLIA,
+  agentPageUrl,
+  createClient,
+  deserializeSession,
+  encodeErc8004AgentUri,
+  erc8004AgentCount,
+  erc8004Registry,
+  getErc8004Agent,
+  registerErc8004Agent,
+  serializeSession,
+  setErc8004AgentUri,
+  signerFromPrivateKey,
+  withErc8004Registration,
+  type NetworkConfig,
+} from "@altananetwork/sdk";
+import { codeFromRepo, verifyTx } from "@celo/attribution-tags";
+import { createPublicClient, encodeFunctionData, erc20Abi, http, isAddress, type Hex } from "viem";
+import {
+  BSC_TESTNET_CHAIN_ID,
+  CELO_MAINNET_CHAIN_ID,
+  ERC8004_REGISTRIES,
+  getAltanaExplorerWalletUrl,
+  getCorridorConfig,
+  getExplorerTxUrl,
+  parseTokenAmount,
+} from "../shared/corridors.js";
+import type {
+  ActiveSessionInfo,
+  CorridorConfig,
+  CorridorCurrencyCode,
+  IdentityAttributionStatus,
+  NetworkMode,
+  QuoteResult,
+  SessionPermissionsConfig,
+} from "../shared/types.js";
+import { loadState, saveState, type PersistedSessionState } from "./state.js";
+import { getTextileApiKeyForChain, submitTextileSwapHash } from "./textile.js";
+
+const VALID_ATTRIBUTION_CODE = /^[a-z0-9_]{1,32}$/;
+const NATIVE_GAS_DAILY_CAP = 500_000_000_000_000_000n; // 0.5 native token/day for relay gas
+
+function isValidPrivateKey(value: string | undefined): value is Hex {
+  return Boolean(value && /^0x[0-9a-fA-F]{64}$/.test(value.trim()));
+}
+
+function getNetworkConfigForMode(mode: NetworkMode): NetworkConfig {
+  if (mode === "bsc-testnet") return BNB_TESTNET;
+  return CELO;
+}
+
+function getRpcUrl(chainId: number): string {
+  if (chainId === CELO_MAINNET_CHAIN_ID) {
+    return process.env.CELO_RPC_URL?.trim() || CELO.publicRpcUrl;
+  }
+  if (chainId === BSC_TESTNET_CHAIN_ID) {
+    return process.env.BSC_TESTNET_RPC_URL?.trim() || BNB_TESTNET.publicRpcUrl;
+  }
+  return process.env.CELO_SEPOLIA_RPC_URL?.trim() || CELO_SEPOLIA.publicRpcUrl;
+}
+
+export function getAttributionConfig(): {
+  status: "not_configured" | "configured" | "invalid";
+  code?: string;
+  combinedCodes?: string[];
+  repoSlug?: string;
+  repoMatchesCode?: boolean;
+  error?: string;
+} {
+  const code = process.env.CELO_ATTRIBUTION_CODE?.trim() || undefined;
+  const repoSlug = process.env.GITHUB_REPO_SLUG?.trim() || undefined;
+  if (!code) {
+    return { status: "not_configured", repoSlug };
+  }
+  if (!VALID_ATTRIBUTION_CODE.test(code)) {
+    return {
+      status: "invalid",
+      code,
+      repoSlug,
+      error: "CELO_ATTRIBUTION_CODE must match /^[a-z0-9_]{1,32}$/.",
+    };
+  }
+  const repoMatchesCode = repoSlug ? codeFromRepo(repoSlug) === code : undefined;
+  return {
+    status: "configured",
+    code,
+    combinedCodes: ["altana", code],
+    repoSlug,
+    repoMatchesCode,
+  };
+}
+
+function buildAltanaClient(network: NetworkConfig) {
+  const attr = getAttributionConfig();
+  return createClient({
+    chains: [network],
+    defaultChainId: network.chainId,
+    agentIdentity: false,
+    ...(attr.status === "configured" && attr.code ? { appCode: attr.code } : {}),
+  });
+}
+
+function getAdminSigner() {
+  const key = process.env.ALTANA_ADMIN_PRIVATE_KEY?.trim();
+  if (!isValidPrivateKey(key)) return null;
+  return signerFromPrivateKey(key);
+}
+
+function getSessionPrivateKey(): Hex | null {
+  const envKey = process.env.ALTANA_SESSION_PRIVATE_KEY?.trim();
+  if (!isValidPrivateKey(envKey)) return null;
+  return envKey;
+}
+
+export async function getWalletAndIdentityStatus(mode: NetworkMode): Promise<{
+  session: ActiveSessionInfo;
+  identity: IdentityAttributionStatus;
+}> {
+  const network = getNetworkConfigForMode(mode);
+  const corridor = getCorridorConfig(mode, "cNGN");
+  const disk = loadState();
+  const adminSigner = getAdminSigner();
+  const attr = getAttributionConfig();
+
+  let walletAddress: `0x${string}` | undefined;
+  let nativeBalanceDisplay: string | undefined;
+  let usdtBalanceDisplay: string | undefined;
+  let cngnBalanceDisplay: string | undefined;
+
+  if (adminSigner) {
+    const client = buildAltanaClient(network);
+    const wallet = await client.createWallet({ signer: adminSigner });
+    walletAddress = wallet.address;
+
+    try {
+      const bal = await client.balances({
+        wallet: wallet.address,
+        tokens: [corridor.sellToken.address, corridor.buyToken.address],
+        chainId: network.chainId,
+      });
+      nativeBalanceDisplay = (Number(bal.native) / 1e18).toFixed(4);
+      const sellEntry = bal.tokens?.[0];
+      const buyEntry = bal.tokens?.[1];
+      if (sellEntry?.ok) usdtBalanceDisplay = sellEntry.display;
+      if (buyEntry?.ok) cngnBalanceDisplay = buyEntry.display;
+    } catch {
+      // Leave balances undefined if RPC is temporarily unreachable
+    }
+  }
+
+  let sessionInfo: ActiveSessionInfo = {
+    status: adminSigner ? "unconfigured" : "ui_draft",
+    walletAddress,
+    allowedContracts: corridor.settlementContracts,
+  };
+
+  if (
+    disk.session &&
+    disk.session.chainId === network.chainId &&
+    (!walletAddress || disk.session.walletAddress.toLowerCase() === walletAddress.toLowerCase())
+  ) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const isExpired = disk.session.status === "enforced_onchain" && disk.session.expiry <= nowSec;
+    sessionInfo = {
+      status: isExpired ? "expired" : disk.session.status,
+      walletAddress: disk.session.walletAddress,
+      sessionPublicKey: disk.session.publicKey,
+      keyId: disk.session.keyId,
+      chainId: disk.session.chainId,
+      expiryUnix: disk.session.expiry,
+      spendCapUsdt: disk.session.spendCapUsdt,
+      spendCapLocal: disk.session.spendCapLocal,
+      buyTokenAddress: disk.session.buyTokenAddress,
+      buySymbol: disk.session.buySymbol,
+      allowedContracts: disk.session.allowedContracts,
+      grantTxHash: disk.session.grantTxHash,
+      revokeTxHash: disk.session.revokeTxHash,
+      keystoreExplorerUrl: getAltanaExplorerWalletUrl(network.chainId, disk.session.walletAddress),
+    };
+  }
+
+  const registryAddress =
+    ERC8004_REGISTRIES[network.chainId] ?? erc8004Registry(network.chainId);
+
+  let erc8004Status: IdentityAttributionStatus["erc8004"] = {
+    status: "not_registered",
+    registryAddress,
+    chainId: network.chainId,
+  };
+
+  if (disk.identity && disk.identity.chainId === network.chainId) {
+    erc8004Status = {
+      status: "registered",
+      registryAddress,
+      chainId: network.chainId,
+      agentId: disk.identity.agentId,
+      txHash: disk.identity.txHash,
+      agentPageUrl: agentPageUrl(network.chainId, BigInt(disk.identity.agentId)),
+    };
+  } else if (walletAddress) {
+    try {
+      const count = await erc8004AgentCount(network, walletAddress);
+      if (count > 0n) {
+        erc8004Status = {
+          status: "registered",
+          registryAddress,
+          chainId: network.chainId,
+        };
+      }
+    } catch {
+      // Keep not_registered if lookup fails
+    }
+  }
+
+  return {
+    session: sessionInfo,
+    identity: {
+      erc8004: erc8004Status,
+      attribution: attr,
+      textile: {
+        hasLiveKey: Boolean(getTextileApiKeyForChain(CELO_MAINNET_CHAIN_ID)),
+        hasTestKey: Boolean(getTextileApiKeyForChain(BSC_TESTNET_CHAIN_ID)),
+        previewAvailable: true,
+      },
+      altana: {
+        configured: Boolean(adminSigner),
+        walletAddress,
+        nativeBalanceDisplay,
+        usdtBalanceDisplay,
+        cngnBalanceDisplay,
+        mainnetExecutionEnabled: process.env.ENABLE_MAINNET_EXECUTION === "true",
+      },
+    },
+  };
+}
+
+export async function grantOnchainSession(params: {
+  mode: NetworkMode;
+  destinationCurrency?: CorridorCurrencyCode;
+  permissions: SessionPermissionsConfig;
+}): Promise<{ ok: true; session: ActiveSessionInfo } | { ok: false; error: string }> {
+  const { mode, destinationCurrency = "cNGN", permissions } = params;
+  if (mode === "demo") {
+    return {
+      ok: false,
+      error: "Switch away from Demo Sandbox to BSC Testnet or Celo Mainnet to grant an onchain Altana session.",
+    };
+  }
+  if (mode === "celo-mainnet" && process.env.ENABLE_MAINNET_EXECUTION !== "true") {
+    return {
+      ok: false,
+      error: "Mainnet transactions are disabled. Set ENABLE_MAINNET_EXECUTION=true in .env after reviewing wallet funding and details.",
+    };
+  }
+
+  const adminSigner = getAdminSigner();
+  if (!adminSigner) {
+    return {
+      ok: false,
+      error: "ALTANA_ADMIN_PRIVATE_KEY is not configured in .env on the server.",
+    };
+  }
+
+  const sessionKey = getSessionPrivateKey();
+  if (!sessionKey) {
+    return {
+      ok: false,
+      error: "ALTANA_SESSION_PRIVATE_KEY is not configured in .env. Generate a dedicated session private key locally and set ALTANA_SESSION_PRIVATE_KEY in .env so session authority survives restarts.",
+    };
+  }
+
+  const network = getNetworkConfigForMode(mode);
+  const corridor = getCorridorConfig(mode, destinationCurrency);
+
+  // Validate allowlisted contracts belong strictly to verified Textile settlement contracts
+  const allowedContracts = permissions.allowedContracts.filter(
+    (addr) =>
+      isAddress(addr) &&
+      corridor.settlementContracts.some((c) => c.toLowerCase() === addr.toLowerCase()),
+  );
+  if (permissions.allowSwapExecution && allowedContracts.length === 0) {
+    return {
+      ok: false,
+      error: "At least one verified Textile FX settlement contract must be allowlisted.",
+    };
+  }
+
+  let usdtCapAtomic: bigint;
+  let localCapAtomic: bigint;
+  try {
+    usdtCapAtomic = parseTokenAmount(permissions.spendCapUsdt, corridor.sellToken.decimals);
+    localCapAtomic = parseTokenAmount(permissions.spendCapLocal, corridor.buyToken.decimals);
+    if (usdtCapAtomic <= 0n || localCapAtomic <= 0n) {
+      throw new Error("Spend caps must be positive.");
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Invalid spend cap value.",
+    };
+  }
+
+  const client = buildAltanaClient(network);
+  const wallet = await client.createWallet({ signer: adminSigner });
+  const sessionSigner = signerFromPrivateKey(sessionKey);
+
+  const calls: Array<
+    { to: `0x${string}`; signature: string } | { to: `0x${string}` } | { signature: string }
+  > = [];
+  if (permissions.allowTokenApproval) {
+    calls.push({ to: corridor.sellToken.address, signature: "approve(address,uint256)" });
+  }
+  if (permissions.allowSwapExecution) {
+    for (const addr of allowedContracts) {
+      calls.push({ to: addr });
+    }
+  }
+  if (permissions.allowFreelancerTransfer) {
+    calls.push({ to: corridor.buyToken.address, signature: "transfer(address,uint256)" });
+  }
+
+  const expiry = Math.floor(Date.now() / 1000) + Math.max(1, permissions.expiryHours) * 3600;
+
+  try {
+    const granted = await client.grantSession({
+      wallet,
+      signer: adminSigner,
+      sessionSigner,
+      permissions: {
+        calls,
+        spend: [
+          { limit: NATIVE_GAS_DAILY_CAP, period: "day" },
+          { limit: usdtCapAtomic, period: "day", token: corridor.sellToken.address },
+          { limit: localCapAtomic, period: "day", token: corridor.buyToken.address },
+        ],
+      },
+      expiry,
+      chainId: network.chainId,
+      agentIdentity: false,
+    });
+
+    const serialized = serializeSession(granted);
+    const disk = loadState();
+    disk.session = {
+      walletAddress: serialized.walletAddress,
+      publicKey: serialized.publicKey,
+      permissions: serialized.permissions,
+      expiry: serialized.expiry,
+      keyId: granted.keyId,
+      chainId: network.chainId,
+      grantTxHash: granted.transactionHash,
+      status: "enforced_onchain",
+      spendCapUsdt: permissions.spendCapUsdt,
+      spendCapLocal: permissions.spendCapLocal,
+      buyTokenAddress: corridor.buyToken.address,
+      buySymbol: corridor.buyToken.symbol,
+      allowedContracts,
+    };
+    saveState(disk);
+
+    return {
+      ok: true,
+      session: {
+        status: "enforced_onchain",
+        walletAddress: serialized.walletAddress,
+        sessionPublicKey: serialized.publicKey,
+        keyId: granted.keyId,
+        chainId: network.chainId,
+        expiryUnix: serialized.expiry,
+        spendCapUsdt: permissions.spendCapUsdt,
+        spendCapLocal: permissions.spendCapLocal,
+        buyTokenAddress: corridor.buyToken.address,
+        buySymbol: corridor.buyToken.symbol,
+        allowedContracts,
+        grantTxHash: granted.transactionHash,
+        keystoreExplorerUrl: getAltanaExplorerWalletUrl(network.chainId, serialized.walletAddress),
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to grant Altana session.",
+    };
+  }
+}
+
+export async function revokeOnchainSession(mode: NetworkMode): Promise<
+  { ok: true; txHash?: `0x${string}` } | { ok: false; error: string }
+> {
+  if (mode === "demo") {
+    return { ok: false, error: "Demo mode has no onchain session to revoke." };
+  }
+  const adminSigner = getAdminSigner();
+  if (!adminSigner) {
+    return { ok: false, error: "ALTANA_ADMIN_PRIVATE_KEY is not configured in .env." };
+  }
+  const network = getNetworkConfigForMode(mode);
+  const disk = loadState();
+  if (!disk.session || disk.session.chainId !== network.chainId) {
+    return { ok: false, error: "No onchain session recorded for this network." };
+  }
+  if (disk.session.status === "revoked") {
+    return { ok: false, error: "Session is already revoked." };
+  }
+
+  const client = buildAltanaClient(network);
+  const wallet = await client.createWallet({ signer: adminSigner });
+
+  try {
+    const result = await client.revokeSession({
+      wallet,
+      signer: adminSigner,
+      session: disk.session.publicKey,
+      chainId: network.chainId,
+    });
+    disk.session.status = "revoked";
+    disk.session.revokeTxHash = result.transactionHash;
+    saveState(disk);
+    return { ok: true, txHash: result.transactionHash };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to revoke Altana session.",
+    };
+  }
+}
+
+export async function registerOnchainErc8004Identity(params: {
+  mode: NetworkMode;
+  name: string;
+  description: string;
+  endpoint: string;
+}): Promise<{ ok: true; agentId: string; txHash: `0x${string}` } | { ok: false; error: string }> {
+  const { mode, name, description, endpoint } = params;
+  if (mode === "demo") {
+    return { ok: false, error: "Switch to BSC Testnet or Celo Mainnet to register ERC-8004 identity." };
+  }
+  if (mode === "celo-mainnet" && process.env.ENABLE_MAINNET_EXECUTION !== "true") {
+    return {
+      ok: false,
+      error: "Mainnet execution is disabled. Set ENABLE_MAINNET_EXECUTION=true in .env after owner confirmation.",
+    };
+  }
+
+  const adminSigner = getAdminSigner();
+  if (!adminSigner) {
+    return { ok: false, error: "ALTANA_ADMIN_PRIVATE_KEY is not configured in .env." };
+  }
+
+  const network = getNetworkConfigForMode(mode);
+  const client = buildAltanaClient(network);
+  const wallet = await client.createWallet({ signer: adminSigner });
+
+  try {
+    const record = {
+      type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1" as const,
+      name,
+      description,
+      image: "",
+      services: endpoint ? [{ name: "web", endpoint }] : [],
+      registrations: [],
+    };
+
+    const minted = await registerErc8004Agent(
+      wallet,
+      adminSigner,
+      { agentUri: encodeErc8004AgentUri(record) },
+      { network },
+    );
+
+    const updated = withErc8004Registration(record, minted.agentId, network.chainId);
+    await setErc8004AgentUri(
+      wallet,
+      adminSigner,
+      { agentId: minted.agentId, agentUri: encodeErc8004AgentUri(updated) },
+      { network },
+    );
+
+    const txHash = minted.transactionHash ?? ("0x" as `0x${string}`);
+    const disk = loadState();
+    disk.identity = {
+      chainId: network.chainId,
+      agentId: minted.agentId.toString(),
+      txHash,
+      registeredAt: new Date().toISOString(),
+    };
+    saveState(disk);
+
+    await getErc8004Agent(network, minted.agentId).catch(() => undefined);
+
+    return { ok: true, agentId: minted.agentId.toString(), txHash };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to register ERC-8004 identity.",
+    };
+  }
+}
+
+function callMatchesTargetAndSig(
+  call: { to?: string; signature?: string },
+  targetAddress: `0x${string}`,
+  requiredSignature?: string,
+): boolean {
+  if (!call.to || call.to.toLowerCase() !== targetAddress.toLowerCase()) {
+    return false;
+  }
+  if (!requiredSignature) {
+    return !call.signature;
+  }
+  return !call.signature || call.signature === requiredSignature;
+}
+
+/**
+ * Derives execution permissions exclusively from the server's persisted Altana session grant.
+ * Browser-supplied permission booleans, caps, and allowlists are never trusted for live execution.
+ */
+export function deriveAuthorizedSessionPermissions(params: {
+  session: PersistedSessionState | null;
+  corridor: CorridorConfig;
+  nowSec?: number;
+}):
+  | { ok: true; permissions: SessionPermissionsConfig }
+  | { ok: false; error: string; permissions: SessionPermissionsConfig } {
+  const { session, corridor, nowSec = Math.floor(Date.now() / 1000) } = params;
+
+  const emptyPermissions: SessionPermissionsConfig = {
+    spendCapUsdt: "0",
+    spendCapLocal: "0",
+    expiryHours: 0,
+    allowedContracts: [],
+    allowTokenApproval: false,
+    allowSwapExecution: false,
+    allowFreelancerTransfer: false,
+  };
+
+  if (!session) {
+    return {
+      ok: false,
+      error: "No active onchain Altana session for this network.",
+      permissions: emptyPermissions,
+    };
+  }
+  if (session.status === "revoked") {
+    return {
+      ok: false,
+      error: "Altana session has been revoked; grant a new session before paying.",
+      permissions: emptyPermissions,
+    };
+  }
+  if (session.status !== "enforced_onchain") {
+    return {
+      ok: false,
+      error: "Altana session is not enforced onchain.",
+      permissions: emptyPermissions,
+    };
+  }
+  if (session.chainId !== corridor.chainId) {
+    return {
+      ok: false,
+      error: `Altana session is scoped to chain ${session.chainId}, not ${corridor.chainName} (${corridor.chainId}).`,
+      permissions: emptyPermissions,
+    };
+  }
+  if (session.expiry <= nowSec) {
+    return {
+      ok: false,
+      error: "Altana session has expired; grant a new session before paying.",
+      permissions: emptyPermissions,
+    };
+  }
+  if (
+    session.buyTokenAddress &&
+    session.buyTokenAddress.toLowerCase() !== corridor.buyToken.address.toLowerCase()
+  ) {
+    return {
+      ok: false,
+      error: `Altana session was granted for ${session.buySymbol ?? "another token"}, not ${corridor.buyToken.symbol}.`,
+      permissions: emptyPermissions,
+    };
+  }
+
+  const calls = Array.isArray(session.permissions?.calls) ? session.permissions.calls : [];
+  const allowTokenApproval = calls.some((c) =>
+    callMatchesTargetAndSig(c, corridor.sellToken.address, "approve(address,uint256)"),
+  );
+  const allowFreelancerTransfer = calls.some((c) =>
+    callMatchesTargetAndSig(c, corridor.buyToken.address, "transfer(address,uint256)"),
+  );
+  const allowedContracts = session.allowedContracts.filter(
+    (addr) =>
+      corridor.settlementContracts.some((c) => c.toLowerCase() === addr.toLowerCase()) &&
+      calls.some((c) => callMatchesTargetAndSig(c, addr)),
+  );
+  const allowSwapExecution = allowedContracts.length > 0;
+
+  const remainingHours = Math.max(1, Math.ceil((session.expiry - nowSec) / 3600));
+  const derived: SessionPermissionsConfig = {
+    spendCapUsdt: session.spendCapUsdt,
+    spendCapLocal: session.spendCapLocal,
+    expiryHours: remainingHours,
+    allowedContracts,
+    allowTokenApproval,
+    allowSwapExecution,
+    allowFreelancerTransfer,
+  };
+
+  if (!allowTokenApproval || !allowSwapExecution || !allowFreelancerTransfer) {
+    const missing: string[] = [];
+    if (!allowTokenApproval) missing.push(`${corridor.sellToken.symbol}.approve`);
+    if (!allowSwapExecution) missing.push("Textile settlement contract");
+    if (!allowFreelancerTransfer) missing.push(`${corridor.buyToken.symbol}.transfer`);
+    return {
+      ok: false,
+      error: `Persisted Altana session grant is missing required call permissions: ${missing.join(", ")}.`,
+      permissions: derived,
+    };
+  }
+
+  return { ok: true, permissions: derived };
+}
+
+export async function executeOnchainPayout(params: {
+  mode: NetworkMode;
+  corridor: CorridorConfig;
+  quote: QuoteResult;
+  recipientWallet: `0x${string}`;
+}): Promise<
+  | {
+      ok: true;
+      pending?: false;
+      callsId: string;
+      txHash: `0x${string}`;
+      explorerUrl: string;
+      attributionVerified: boolean;
+      attributionCodes: string[];
+    }
+  | {
+      ok: true;
+      pending: true;
+      callsId: string;
+      txHash?: `0x${string}`;
+      explorerUrl?: string;
+    }
+  | { ok: false; error: string }
+> {
+  const { mode, corridor, quote, recipientWallet } = params;
+  if (mode === "demo") {
+    return { ok: false, error: "Demo mode cannot broadcast onchain transactions." };
+  }
+  if (mode === "celo-mainnet" && process.env.ENABLE_MAINNET_EXECUTION !== "true") {
+    return {
+      ok: false,
+      error: "Mainnet execution is gated. Set ENABLE_MAINNET_EXECUTION=true in .env after approving exact payout details.",
+    };
+  }
+  if (quote.mode !== "firm_quote" || !quote.transactions?.swap) {
+    return { ok: false, error: "A firm Textile FX quote with swap calldata is required." };
+  }
+  if (quote.chainId !== corridor.chainId || quote.transactions.swap.chainId !== corridor.chainId) {
+    return { ok: false, error: "Firm quote chain does not match active corridor chain." };
+  }
+  if (!quote.expiresAt || Date.now() >= Date.parse(quote.expiresAt)) {
+    return { ok: false, error: "Firm quote expired before execution. Request a fresh quote." };
+  }
+
+  const disk = loadState();
+  const sessionKey = getSessionPrivateKey();
+  const auth = deriveAuthorizedSessionPermissions({ session: disk.session, corridor });
+  if (!auth.ok) {
+    return { ok: false, error: auth.error };
+  }
+  const activeSession = disk.session!;
+  if (!sessionKey) {
+    return { ok: false, error: "ALTANA_SESSION_PRIVATE_KEY is missing from .env." };
+  }
+
+  const spender = quote.spender ?? quote.transactions.swap.to;
+  if (
+    !corridor.settlementContracts.some((c) => c.toLowerCase() === spender.toLowerCase()) ||
+    !auth.permissions.allowedContracts.some((c) => c.toLowerCase() === spender.toLowerCase())
+  ) {
+    return { ok: false, error: `Settlement target ${spender} is not in the granted session allowlist.` };
+  }
+
+  const network = getNetworkConfigForMode(mode);
+  const client = buildAltanaClient(network);
+  const sessionSigner = signerFromPrivateKey(sessionKey);
+  const session = deserializeSession(
+    {
+      walletAddress: activeSession.walletAddress,
+      publicKey: activeSession.publicKey,
+      permissions: activeSession.permissions,
+      expiry: activeSession.expiry,
+    },
+    sessionSigner,
+  );
+
+  const publicClient = createPublicClient({
+    chain: network.chain,
+    transport: http(getRpcUrl(network.chainId)),
+  });
+
+  const required = BigInt(quote.takerPaysAtomic);
+  const currentAllowance = await publicClient.readContract({
+    address: corridor.sellToken.address,
+    abi: erc20Abi,
+    functionName: "allowance",
+    args: [session.walletAddress, spender],
+  });
+
+  const calls: Array<{ to: `0x${string}`; data: Hex; value: bigint }> = [];
+
+  if (currentAllowance < required) {
+    if (currentAllowance > 0n) {
+      calls.push({
+        to: corridor.sellToken.address,
+        data: encodeFunctionData({
+          abi: erc20Abi,
+          functionName: "approve",
+          args: [spender, 0n],
+        }),
+        value: 0n,
+      });
+    }
+    calls.push({
+      to: corridor.sellToken.address,
+      data: encodeFunctionData({
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [spender, required],
+      }),
+      value: 0n,
+    });
+  }
+
+  calls.push({
+    to: quote.transactions.swap.to,
+    data: quote.transactions.swap.data,
+    value: BigInt(quote.transactions.swap.value || "0"),
+  });
+
+  // Transfer exact converted local stablecoin to external freelancer wallet.
+  // Because this is the last call with data, Altana SDK appends ERC-8021 attribution here.
+  calls.push({
+    to: corridor.buyToken.address,
+    data: encodeFunctionData({
+      abi: erc20Abi,
+      functionName: "transfer",
+      args: [recipientWallet, BigInt(quote.buyAmountAtomic)],
+    }),
+    value: 0n,
+  });
+
+  try {
+    const result = await client.execute({
+      session,
+      calls,
+      chainId: corridor.chainId,
+    });
+
+    if (result.status === "PENDING") {
+      if (quote.rfqId && result.transactionHash) {
+        await submitTextileSwapHash({
+          chainId: corridor.chainId,
+          rfqId: quote.rfqId,
+          txHash: result.transactionHash,
+        });
+      }
+      return {
+        ok: true,
+        pending: true,
+        callsId: result.callsId,
+        txHash: result.transactionHash,
+        explorerUrl: result.transactionHash
+          ? getExplorerTxUrl(corridor.chainId, result.transactionHash)
+          : undefined,
+      };
+    }
+
+    if (result.status !== "CONFIRMED" || !result.transactionHash) {
+      return {
+        ok: false,
+        error: `Altana execution returned status ${result.status}${result.statusCode ? ` (code ${result.statusCode})` : ""}.`,
+      };
+    }
+
+    if (quote.rfqId) {
+      await submitTextileSwapHash({
+        chainId: corridor.chainId,
+        rfqId: quote.rfqId,
+        txHash: result.transactionHash,
+      });
+    }
+
+    let attributionVerified = false;
+    let attributionCodes: string[] = [];
+    try {
+      const verified = await verifyTx({ client: publicClient, hash: result.transactionHash });
+      if (verified) {
+        attributionVerified = true;
+        attributionCodes = verified.codes;
+      }
+    } catch {
+      // Non-fatal verification failure
+    }
+
+    return {
+      ok: true,
+      pending: false,
+      callsId: result.callsId,
+      txHash: result.transactionHash,
+      explorerUrl: getExplorerTxUrl(corridor.chainId, result.transactionHash),
+      attributionVerified,
+      attributionCodes,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Onchain Altana payout execution failed.",
+    };
+  }
+}
