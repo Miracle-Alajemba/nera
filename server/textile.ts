@@ -82,6 +82,63 @@ export function getTextileApiKeyForChain(chainId: number): string | undefined {
   return undefined;
 }
 
+function buildUnavailablePreview(params: {
+  corridor: CorridorConfig;
+  sellAmountAtomic: string;
+  fetchedAt: string;
+  unavailableReason: NonNullable<QuoteResult["unavailableReason"]>;
+  quoteReason?: string;
+  availableSellAmountAtomic?: string;
+  note: string;
+}): QuoteResult {
+  const {
+    corridor,
+    sellAmountAtomic,
+    fetchedAt,
+    unavailableReason,
+    quoteReason,
+    availableSellAmountAtomic,
+    note,
+  } = params;
+  return {
+    mode: "unavailable",
+    unavailableReason,
+    quoteReason,
+    chainId: corridor.chainId,
+    sellSymbol: corridor.sellToken.symbol,
+    buySymbol: corridor.buyToken.symbol,
+    sellDecimals: corridor.sellToken.decimals,
+    buyDecimals: corridor.buyToken.decimals,
+    sellAmountAtomic,
+    takerPaysAtomic: sellAmountAtomic,
+    buyAmountAtomic: "0",
+    feeAmountAtomic: "0",
+    rateRay: "0",
+    effectiveRateDisplay: "—",
+    availableSellAmountAtomic,
+    fetchedAt,
+    note,
+  };
+}
+
+function formatNoQuoteNote(params: {
+  corridor: CorridorConfig;
+  amountUsdt: string;
+  reason?: string;
+  status?: string;
+  availableSellAmount?: string;
+}): string {
+  const { corridor, amountUsdt, reason, status, availableSellAmount } = params;
+  if (reason === "no_makers_online") {
+    return `Supported ${corridor.chainName} corridor (${corridor.sellToken.symbol} → ${corridor.buyToken.symbol}), but no Textile FX makers are currently online.`;
+  }
+  if (availableSellAmount && availableSellAmount !== "0") {
+    const depth = formatTokenAmount(availableSellAmount, corridor.sellToken.decimals, 2);
+    return `Supported ${corridor.chainName} corridor, quote currently unavailable for ${amountUsdt} ${corridor.sellToken.symbol} (available maker depth: ${depth} ${corridor.sellToken.symbol}).`;
+  }
+  return `Supported ${corridor.chainName} corridor, quote currently unavailable (${reason ?? status ?? "no_quote"}).`;
+}
+
 export async function fetchTextilePreview(params: {
   corridor: CorridorConfig;
   amountUsdt: string;
@@ -95,41 +152,23 @@ export async function fetchTextilePreview(params: {
     if (parsedAmount <= 0n) throw new Error("Amount must be greater than 0.");
     sellAmountAtomic = parsedAmount.toString();
   } catch (err) {
-    return {
-      mode: "unavailable",
-      chainId: corridor.chainId,
-      sellSymbol: corridor.sellToken.symbol,
-      buySymbol: corridor.buyToken.symbol,
-      sellDecimals: corridor.sellToken.decimals,
-      buyDecimals: corridor.buyToken.decimals,
+    return buildUnavailablePreview({
+      corridor,
       sellAmountAtomic: "0",
-      takerPaysAtomic: "0",
-      buyAmountAtomic: "0",
-      feeAmountAtomic: "0",
-      rateRay: "0",
-      effectiveRateDisplay: "Unavailable",
       fetchedAt,
+      unavailableReason: "invalid_amount",
       note: err instanceof Error ? err.message : "Invalid USD₮ amount.",
-    };
+    });
   }
 
   if (!corridor.textileSupported) {
-    return {
-      mode: "unavailable",
-      chainId: corridor.chainId,
-      sellSymbol: corridor.sellToken.symbol,
-      buySymbol: corridor.buyToken.symbol,
-      sellDecimals: corridor.sellToken.decimals,
-      buyDecimals: corridor.buyToken.decimals,
+    return buildUnavailablePreview({
+      corridor,
       sellAmountAtomic,
-      takerPaysAtomic: sellAmountAtomic,
-      buyAmountAtomic: "0",
-      feeAmountAtomic: "0",
-      rateRay: "0",
-      effectiveRateDisplay: "Unavailable",
       fetchedAt,
-      note: `Textile FX does not have a settlement reactor on ${corridor.chainName}.`,
-    };
+      unavailableReason: "unsupported_corridor",
+      note: `Unsupported corridor: Textile FX does not have a settlement reactor on ${corridor.chainName}.`,
+    });
   }
 
   try {
@@ -160,42 +199,32 @@ export async function fetchTextilePreview(params: {
     const json = res.json;
 
     if (!res.ok || !json.data) {
-      return {
-        mode: "unavailable",
-        chainId: corridor.chainId,
-        sellSymbol: corridor.sellToken.symbol,
-        buySymbol: corridor.buyToken.symbol,
-        sellDecimals: corridor.sellToken.decimals,
-        buyDecimals: corridor.buyToken.decimals,
+      return buildUnavailablePreview({
+        corridor,
         sellAmountAtomic,
-        takerPaysAtomic: sellAmountAtomic,
-        buyAmountAtomic: "0",
-        feeAmountAtomic: "0",
-        rateRay: "0",
-        effectiveRateDisplay: "Unavailable",
         fetchedAt,
-        note: json.error?.message ?? `Textile preview failed (HTTP ${res.status}).`,
-      };
+        unavailableReason: "network_error",
+        quoteReason: json.error?.code,
+        note: json.error?.message ?? `Supported corridor, but Textile preview failed (HTTP ${res.status}).`,
+      });
     }
 
     if (json.data.status !== "preview" || !json.data.buyAmount) {
-      return {
-        mode: "unavailable",
-        chainId: corridor.chainId,
-        sellSymbol: corridor.sellToken.symbol,
-        buySymbol: corridor.buyToken.symbol,
-        sellDecimals: corridor.sellToken.decimals,
-        buyDecimals: corridor.buyToken.decimals,
+      return buildUnavailablePreview({
+        corridor,
         sellAmountAtomic,
-        takerPaysAtomic: sellAmountAtomic,
-        buyAmountAtomic: "0",
-        feeAmountAtomic: "0",
-        rateRay: "0",
-        effectiveRateDisplay: "No quote",
-        availableSellAmountAtomic: json.data.availableSellAmount,
         fetchedAt,
-        note: `Textile FX returned ${json.data.status ?? "no_quote"}${json.data.reason ? ` (${json.data.reason})` : ""}.`,
-      };
+        unavailableReason: "no_quote",
+        quoteReason: json.data.reason ?? json.data.status,
+        availableSellAmountAtomic: json.data.availableSellAmount,
+        note: formatNoQuoteNote({
+          corridor,
+          amountUsdt,
+          reason: json.data.reason,
+          status: json.data.status,
+          availableSellAmount: json.data.availableSellAmount,
+        }),
+      });
     }
 
     const takerPays = json.data.takerPays ?? json.data.sellAmount ?? sellAmountAtomic;
@@ -225,22 +254,16 @@ export async function fetchTextilePreview(params: {
       note: "Live indicative rate from Textile FX published maker levels (not yet a firm reserved quote).",
     };
   } catch (err) {
-    return {
-      mode: "unavailable",
-      chainId: corridor.chainId,
-      sellSymbol: corridor.sellToken.symbol,
-      buySymbol: corridor.buyToken.symbol,
-      sellDecimals: corridor.sellToken.decimals,
-      buyDecimals: corridor.buyToken.decimals,
+    return buildUnavailablePreview({
+      corridor,
       sellAmountAtomic,
-      takerPaysAtomic: sellAmountAtomic,
-      buyAmountAtomic: "0",
-      feeAmountAtomic: "0",
-      rateRay: "0",
-      effectiveRateDisplay: "Unavailable",
       fetchedAt,
-      note: err instanceof Error ? `Textile FX unreachable: ${err.message}` : "Textile FX unreachable.",
-    };
+      unavailableReason: "network_error",
+      note:
+        err instanceof Error
+          ? `Supported corridor, but Textile FX is currently unreachable: ${err.message}`
+          : "Supported corridor, but Textile FX is currently unreachable.",
+    });
   }
 }
 

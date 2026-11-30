@@ -2,6 +2,7 @@ import "dotenv/config";
 import cors from "cors";
 import express from "express";
 import { getCorridorConfig, formatTokenAmount } from "../shared/corridors.js";
+import { parsePayoutInstruction } from "../shared/payoutAssistant.js";
 import { evaluatePayoutPolicy } from "../shared/policy.js";
 import type {
   CorridorCurrencyCode,
@@ -163,6 +164,29 @@ app.post("/api/identity/register", async (req, res) => {
 
 export { app };
 
+app.post("/api/payout/assist", (req, res) => {
+  const mode = parseMode(req.body?.mode);
+  if (mode !== "demo") {
+    res.status(400).json({
+      ok: false,
+      error: "Assisted payout preparation is restricted to Demo Sandbox mode.",
+    });
+    return;
+  }
+
+  const instruction = typeof req.body?.instruction === "string" ? req.body.instruction : "";
+  if (!instruction.trim()) {
+    res.status(400).json({
+      ok: false,
+      error: "Describe the payout you want to prepare (recipient, wallet, amount, and currency).",
+    });
+    return;
+  }
+
+  const proposal = parsePayoutInstruction(instruction);
+  res.json({ ok: true, proposal });
+});
+
 app.post("/api/payout/execute", async (req, res) => {
   const mode = parseMode(req.body?.mode);
   const draft = req.body?.draft as PayoutDraft | undefined;
@@ -192,7 +216,12 @@ app.post("/api/payout/execute", async (req, res) => {
     return;
   }
 
-  if (inFlightPayoutKeys.has(idempotencyKey)) {
+  const inFlightLockKeys = [idempotencyKey];
+  if (draft.id && `draft:${draft.id}` !== idempotencyKey) {
+    inFlightLockKeys.push(`draft:${draft.id}`);
+  }
+
+  if (inFlightLockKeys.some((k) => inFlightPayoutKeys.has(k))) {
     res.status(409).json({
       ok: false,
       error: "This payout is already being processed. Wait for completion instead of retrying.",
@@ -200,7 +229,11 @@ app.post("/api/payout/execute", async (req, res) => {
     return;
   }
 
-  const duplicate = findDuplicateActivity({ idempotencyKey, rfqId: quote?.rfqId });
+  const duplicate = findDuplicateActivity({
+    idempotencyKey,
+    rfqId: quote?.rfqId,
+    draftId: draft.id,
+  });
   if (duplicate) {
     res.status(409).json({
       ok: false,
@@ -210,7 +243,7 @@ app.post("/api/payout/execute", async (req, res) => {
     return;
   }
 
-  inFlightPayoutKeys.add(idempotencyKey);
+  for (const k of inFlightLockKeys) inFlightPayoutKeys.add(k);
   try {
     const corridor = getCorridorConfig(mode, draft.destinationCurrency);
     const walletStatus = await getWalletAndIdentityStatus(mode);
@@ -236,6 +269,7 @@ app.post("/api/payout/execute", async (req, res) => {
       quote: quote ?? null,
       permissions: effectivePermissions,
       session: walletStatus.session,
+      identity: walletStatus.identity,
     });
 
     if (liveAuth && !liveAuth.ok) {
@@ -256,6 +290,21 @@ app.post("/api/payout/execute", async (req, res) => {
       return;
     }
 
+    const activityMetadata = {
+      quoteType:
+        quote?.mode === "firm_quote"
+          ? ("firm_quote" as const)
+          : quote?.mode === "live_preview"
+            ? ("indicative_preview" as const)
+            : ("none" as const),
+      quoteExpiresAt: quote?.expiresAt,
+      chainId: corridor.chainId,
+      networkName: mode === "demo" ? "Demo Sandbox (Celo Mainnet preview)" : corridor.chainName,
+      settlementContract: quote?.spender ?? quote?.transactions?.swap?.to ?? corridor.settlementContracts[0],
+      sessionStatusAtExecution: walletStatus.session.status,
+      note: draft.note?.trim() || undefined,
+    };
+
     if (mode === "demo") {
       const buyDisplay = quote
         ? formatTokenAmount(quote.buyAmountAtomic, quote.buyDecimals, 2)
@@ -267,6 +316,7 @@ app.post("/api/payout/execute", async (req, res) => {
       const simulatedItem: PayoutActivityItem = {
         id: `sim_${Date.now()}`,
         idempotencyKey,
+        draftId: draft.id,
         mode: "simulated",
         status: "confirmed",
         recipientName: draft.recipientName,
@@ -278,6 +328,7 @@ app.post("/api/payout/execute", async (req, res) => {
         feeDisplay,
         rateDisplay: quote?.effectiveRateDisplay ?? "Simulated preview",
         rfqId: quote?.rfqId,
+        ...activityMetadata,
         createdAt: new Date().toISOString(),
       };
       const nextState = appendActivity(simulatedItem);
@@ -301,6 +352,7 @@ app.post("/api/payout/execute", async (req, res) => {
       const failedItem: PayoutActivityItem = {
         id: `pay_${Date.now()}`,
         idempotencyKey,
+        draftId: draft.id,
         mode: mode === "bsc-testnet" ? "testnet" : "mainnet",
         status: "failed",
         recipientName: draft.recipientName,
@@ -312,6 +364,7 @@ app.post("/api/payout/execute", async (req, res) => {
         feeDisplay: `${formatTokenAmount(quote.feeAmountAtomic, quote.sellDecimals, 4)} ${corridor.sellToken.symbol}`,
         rateDisplay: quote.effectiveRateDisplay,
         rfqId: quote.rfqId,
+        ...activityMetadata,
         errorMessage: execution.error,
         createdAt: new Date().toISOString(),
       };
@@ -324,6 +377,7 @@ app.post("/api/payout/execute", async (req, res) => {
       const pendingItem: PayoutActivityItem = {
         id: `pay_${Date.now()}`,
         idempotencyKey,
+        draftId: draft.id,
         mode: mode === "bsc-testnet" ? "testnet" : "mainnet",
         status: "pending",
         recipientName: draft.recipientName,
@@ -338,6 +392,7 @@ app.post("/api/payout/execute", async (req, res) => {
         txHash: execution.txHash,
         explorerUrl: execution.explorerUrl,
         rfqId: quote.rfqId,
+        ...activityMetadata,
         createdAt: new Date().toISOString(),
       };
       const nextState = appendActivity(pendingItem);
@@ -354,6 +409,7 @@ app.post("/api/payout/execute", async (req, res) => {
     const confirmedItem: PayoutActivityItem = {
       id: `pay_${Date.now()}`,
       idempotencyKey,
+      draftId: draft.id,
       mode: mode === "bsc-testnet" ? "testnet" : "mainnet",
       status: "confirmed",
       recipientName: draft.recipientName,
@@ -370,12 +426,13 @@ app.post("/api/payout/execute", async (req, res) => {
       attributionVerified: execution.attributionVerified,
       attributionCodes: execution.attributionCodes,
       rfqId: quote.rfqId,
+      ...activityMetadata,
       createdAt: new Date().toISOString(),
     };
     const nextState = appendActivity(confirmedItem);
     res.json({ ok: true, simulated: false, item: confirmedItem, activities: nextState.activities });
   } finally {
-    inFlightPayoutKeys.delete(idempotencyKey);
+    for (const k of inFlightLockKeys) inFlightPayoutKeys.delete(k);
   }
 });
 

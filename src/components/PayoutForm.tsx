@@ -53,15 +53,24 @@ export function PayoutForm({
       ? { label: "Firm Quote (Reserved)", cls: "pill-mint" }
       : quote?.mode === "live_preview"
         ? { label: "Live Textile Preview", cls: "pill-mint" }
-        : { label: "Quote Unavailable", cls: "pill-rose" };
+        : !corridor.textileSupported || quote?.unavailableReason === "unsupported_corridor"
+          ? { label: "Unsupported Corridor", cls: "pill-rose" }
+          : quote?.unavailableReason === "no_quote"
+            ? { label: "Supported · No Active Quote", cls: "pill-amber" }
+            : quote === null
+              ? { label: loadingPreview ? "Fetching Preview" : "Awaiting Preview", cls: "pill-muted" }
+              : { label: "Quote Unavailable", cls: "pill-rose" };
+
+  const hasValidQuoteAmounts =
+    quote?.mode === "live_preview" || quote?.mode === "firm_quote";
 
   const expectedLocal =
-    quote && quote.buyAmountAtomic !== "0"
+    hasValidQuoteAmounts && quote.buyAmountAtomic !== "0"
       ? `${formatTokenAmount(quote.buyAmountAtomic, quote.buyDecimals, 2)} ${quote.buySymbol}`
       : "—";
 
   const feeFormatted =
-    quote && quote.feeAmountAtomic !== "0"
+    hasValidQuoteAmounts && quote.feeAmountAtomic !== "0"
       ? `${formatTokenAmount(quote.feeAmountAtomic, quote.sellDecimals, 4)} ${quote.sellSymbol}`
       : `${corridor.feeBps} bps`;
 
@@ -206,7 +215,7 @@ export function PayoutForm({
         <div className="quote-meta-grid">
           <div>
             <span className="quote-meta-label">Effective FX Rate</span>
-            <span className="mono">{quote?.effectiveRateDisplay ?? "—"}</span>
+            <span className="mono">{hasValidQuoteAmounts ? quote.effectiveRateDisplay : "—"}</span>
           </div>
           <div>
             <span className="quote-meta-label">Textile Fee ({corridor.feeBps} bps)</span>

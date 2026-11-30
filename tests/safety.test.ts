@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getCorridorConfig, parseTokenAmount } from "../shared/corridors.js";
@@ -11,23 +12,19 @@ import {
 import { appendActivity, findDuplicateActivity } from "../server/state.js";
 import type { QuoteResult, SessionPermissionsConfig } from "../shared/types.js";
 
-const STATE_FILE = path.resolve(process.cwd(), ".nera-state.json");
+const STATE_FILE = path.join(os.tmpdir(), `nera-safety-test-${process.pid}.json`);
 
 describe("server safety gates, attribution validation, and idempotency", () => {
   const prevEnv = { ...process.env };
-  let hadStateFile = false;
-  let originalState = "";
 
   beforeEach(() => {
-    hadStateFile = fs.existsSync(STATE_FILE);
-    originalState = hadStateFile ? fs.readFileSync(STATE_FILE, "utf8") : "";
+    process.env.NERA_STATE_FILE = STATE_FILE;
+    if (fs.existsSync(STATE_FILE)) fs.unlinkSync(STATE_FILE);
   });
 
   afterEach(() => {
     process.env = { ...prevEnv };
-    if (hadStateFile) {
-      fs.writeFileSync(STATE_FILE, originalState, "utf8");
-    } else if (fs.existsSync(STATE_FILE)) {
+    if (fs.existsSync(STATE_FILE)) {
       fs.unlinkSync(STATE_FILE);
     }
   });

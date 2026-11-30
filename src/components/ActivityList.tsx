@@ -1,24 +1,129 @@
-import { ExternalLink } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { ChevronRight, ExternalLink, Search } from "lucide-react";
 import type { PayoutActivityItem } from "../../shared/types.js";
+import { PayoutDetailDialog } from "./PayoutDetailDialog.js";
+
+export type ActivityFilterMode = "all" | "real" | "simulated";
+
+export function filterActivities(
+  activities: PayoutActivityItem[],
+  query: string,
+  filterMode: ActivityFilterMode,
+): PayoutActivityItem[] {
+  const q = query.trim().toLowerCase();
+  return activities.filter((item) => {
+    if (filterMode === "simulated" && item.mode !== "simulated") return false;
+    if (filterMode === "real" && item.mode === "simulated") return false;
+    if (!q) return true;
+    return (
+      item.recipientName.toLowerCase().includes(q) ||
+      item.recipientWallet.toLowerCase().includes(q) ||
+      item.buySymbol.toLowerCase().includes(q) ||
+      item.sellSymbol.toLowerCase().includes(q) ||
+      item.status.toLowerCase().includes(q) ||
+      item.id.toLowerCase().includes(q) ||
+      (item.txHash ? item.txHash.toLowerCase().includes(q) : false)
+    );
+  });
+}
 
 interface ActivityListProps {
   activities: PayoutActivityItem[];
 }
 
 export function ActivityList({ activities }: ActivityListProps) {
+  const [selectedItem, setSelectedItem] = useState<PayoutActivityItem | null>(null);
+  const [query, setQuery] = useState("");
+  const [filterMode, setFilterMode] = useState<ActivityFilterMode>("all");
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const filtered = useMemo(
+    () => filterActivities(activities, query, filterMode),
+    [activities, query, filterMode],
+  );
+
+  const handleClose = () => {
+    setSelectedItem(null);
+    const btn = triggerRef.current;
+    if (btn) {
+      queueMicrotask(() => btn.focus());
+    }
+  };
+
   return (
     <section className="card" aria-labelledby="activity-heading">
       <div className="card-header">
         <div>
           <h2 id="activity-heading" className="card-title">
-            Payout activity & settlement ledger
+            Payout activity &amp; settlement ledger
           </h2>
           <p className="card-desc">
-            Every transaction clearly distinguishes simulated sandbox previews from real onchain settlements.
+            Select any payout to inspect its full record. Simulated sandbox entries are kept
+            distinct from onchain settlements.
           </p>
         </div>
-        <span className="pill pill-muted mono">{activities.length} total</span>
+        <span className="pill pill-muted mono">
+          {filtered.length === activities.length
+            ? `${activities.length} total`
+            : `${filtered.length} of ${activities.length}`}
+        </span>
       </div>
+
+      {activities.length > 0 && (
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 10,
+            alignItems: "center",
+            marginBottom: 14,
+          }}
+        >
+          <div style={{ position: "relative", flex: "1 1 220px" }}>
+            <Search
+              size={15}
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                left: 11,
+                top: "50%",
+                transform: "translateY(-50%)",
+                color: "var(--text-muted)",
+                pointerEvents: "none",
+              }}
+            />
+            <input
+              type="search"
+              className="input"
+              aria-label="Search payouts"
+              placeholder="Search recipient, wallet, currency, status, or ID..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              style={{ paddingLeft: 32, width: "100%" }}
+            />
+          </div>
+          <div role="group" aria-label="Filter payouts by mode" style={{ display: "flex", gap: 6 }}>
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: "real", label: "Real Onchain" },
+                { id: "simulated", label: "Simulated Demo" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`btn ${filterMode === opt.id ? "btn-primary" : "btn-secondary"}`}
+                style={{ padding: "6px 11px", fontSize: "0.78rem" }}
+                aria-pressed={filterMode === opt.id}
+                onClick={() => setFilterMode(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {activities.length === 0 ? (
         <div
@@ -31,12 +136,25 @@ export function ActivityList({ activities }: ActivityListProps) {
             textAlign: "center",
           }}
         >
-          No payouts executed yet. Stage a payout above and review it to record either a simulated
-          demo run or an onchain settlement.
+          No payouts executed yet. Stage a payout on the Payout Desk and review it to record either
+          a simulated demo run or an onchain settlement.
+        </div>
+      ) : filtered.length === 0 ? (
+        <div
+          style={{
+            padding: "20px 16px",
+            borderRadius: 12,
+            background: "var(--bg-subtle)",
+            color: "var(--text-secondary)",
+            fontSize: "0.86rem",
+            textAlign: "center",
+          }}
+        >
+          No payout records match your current search or filter.
         </div>
       ) : (
         <div className="activity-list">
-          {activities.map((item) => {
+          {filtered.map((item) => {
             const statusClass =
               item.status === "confirmed"
                 ? item.mode === "simulated"
@@ -52,7 +170,16 @@ export function ActivityList({ activities }: ActivityListProps) {
                 : item.status.toUpperCase();
 
             return (
-              <div key={item.id} className="activity-item">
+              <button
+                key={item.id}
+                type="button"
+                className="activity-item activity-item-btn"
+                aria-label={`Inspect payout to ${item.recipientName || item.recipientWallet}`}
+                onClick={(e) => {
+                  triggerRef.current = e.currentTarget;
+                  setSelectedItem(item);
+                }}
+              >
                 <div className="activity-top">
                   <div>
                     <strong>{item.recipientName}</strong>{" "}
@@ -71,6 +198,7 @@ export function ActivityList({ activities }: ActivityListProps) {
                     gap: 8,
                     fontSize: "0.85rem",
                     color: "var(--text-secondary)",
+                    width: "100%",
                   }}
                 >
                   <span>
@@ -90,50 +218,34 @@ export function ActivityList({ activities }: ActivityListProps) {
                   </span>
                 </div>
 
-                {item.txHash && item.explorerUrl && (
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      flexWrap: "wrap",
-                      gap: 8,
-                      fontSize: "0.79rem",
-                    }}
-                  >
-                    <a
-                      className="activity-link mono"
-                      href={item.explorerUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <span>{item.txHash.slice(0, 12)}...{item.txHash.slice(-8)}</span>
-                      <ExternalLink size={12} />
-                    </a>
-                    {item.attributionVerified !== undefined && (
-                      <span
-                        className={`pill ${
-                          item.attributionVerified ? "pill-mint" : "pill-amber"
-                        }`}
-                      >
-                        {item.attributionVerified
-                          ? `ERC-8021: ${item.attributionCodes?.join(", ")}`
-                          : "ERC-8021 unverified"}
+                <div className="activity-bottom-row">
+                  <span className="activity-view-cue">
+                    <span>View details</span>
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </span>
+
+                  {item.txHash && item.explorerUrl && (
+                    <span className="activity-tx-inline mono">
+                      <span>
+                        {item.txHash.slice(0, 10)}...{item.txHash.slice(-6)}
                       </span>
-                    )}
-                  </div>
-                )}
+                      <ExternalLink size={12} aria-hidden="true" />
+                    </span>
+                  )}
+                </div>
 
                 {item.errorMessage && (
-                  <div className="error-box" style={{ marginTop: 2 }}>
+                  <div className="error-box" style={{ marginTop: 2, width: "100%" }}>
                     {item.errorMessage}
                   </div>
                 )}
-              </div>
+              </button>
             );
           })}
         </div>
       )}
+
+      <PayoutDetailDialog item={selectedItem} onClose={handleClose} />
     </section>
   );
 }

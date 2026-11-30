@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Info, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Info } from "lucide-react";
 import { isAddress } from "viem";
 import { getCorridorConfig } from "../shared/corridors.js";
+import type { PayoutProposal } from "../shared/payoutAssistant.js";
 import { evaluatePayoutPolicy } from "../shared/policy.js";
 import type {
   ActiveSessionInfo,
@@ -13,25 +14,64 @@ import type {
   SessionPermissionsConfig,
 } from "../shared/types.js";
 import { ActivityList } from "./components/ActivityList.js";
+import { DeskSummaryCard } from "./components/DeskSummaryCard.js";
 import { IdentityPanel } from "./components/IdentityPanel.js";
 import { KpiStrip } from "./components/KpiStrip.js";
 import { LandingPage } from "./components/LandingPage.js";
+import { OwnerWalletCard } from "./components/OwnerWalletCard.js";
+import { PayoutAssistantCard } from "./components/PayoutAssistantCard.js";
 import { PayoutForm } from "./components/PayoutForm.js";
 import { PermissionsPanel } from "./components/PermissionsPanel.js";
 import { ReviewModal } from "./components/ReviewModal.js";
+import { SetupSafetyPanel } from "./components/SetupSafetyPanel.js";
 import { Sidebar, type NavSection } from "./components/Sidebar.js";
 import { TopBar } from "./components/TopBar.js";
-import { WorkflowSteps } from "./components/WorkflowSteps.js";
 import {
   executePayout,
   fetchFxPreview,
   fetchStatus,
   grantSession,
+  preparePayoutProposal,
   registerAgentIdentity,
   requestFirmFxQuote,
   revokeSession,
 } from "./lib/api.js";
+import {
+  attachOwnerWalletListeners,
+  connectReadOnlyOwnerWallet,
+  getInjectedProvider,
+  type OwnerWalletState,
+} from "./lib/ownerWallet.js";
 import { parseRoute, routeToPath, type AppRoute } from "./lib/routes.js";
+import { applyTheme, getInitialTheme, persistTheme, type ThemeMode } from "./lib/theme.js";
+
+const PAGE_HEADERS: Record<NavSection, { title: string; subtitle: string }> = {
+  desk: {
+    title: "Your payout desk",
+    subtitle:
+      "Pay international freelancers from USD₮ to local stablecoins with owner-approved Altana session caps.",
+  },
+  activity: {
+    title: "Activity & ledger",
+    subtitle:
+      "Inspect recorded payouts, simulated Demo Sandbox entries, and verified onchain settlement details.",
+  },
+  permissions: {
+    title: "Agent permissions",
+    subtitle:
+      "Manage spend caps, contract allowlists, session expiry, and read-only owner wallet connection.",
+  },
+  identity: {
+    title: "Identity & tags",
+    subtitle:
+      "Inspect ERC-8004 agent registration, Celo ERC-8021 transaction attribution, and Textile FX credentials.",
+  },
+  setup: {
+    title: "Setup & safety",
+    subtitle:
+      "Review server-side environment boundaries, mainnet safety locks, and non-custodial key isolation.",
+  },
+};
 
 const DEFAULT_IDENTITY: IdentityAttributionStatus = {
   erc8004: {
@@ -78,7 +118,25 @@ export function App() {
   }, []);
 
   const [mode, setMode] = useState<NetworkMode>("demo");
+  const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
+
+  useEffect(() => {
+    applyTheme(theme);
+    persistTheme(theme);
+  }, [theme]);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }, []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const handleCloseMobileMenu = useCallback(() => {
+    setMobileMenuOpen(false);
+    queueMicrotask(() => {
+      mobileMenuBtnRef.current?.focus();
+    });
+  }, []);
 
   const [draft, setDraft] = useState<PayoutDraft>({
     id: "draft_1",
@@ -128,6 +186,46 @@ export function App() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [executingPayout, setExecutingPayout] = useState(false);
   const [executeError, setExecuteError] = useState<string | null>(null);
+  const [lastPayoutResult, setLastPayoutResult] = useState<PayoutActivityItem | null>(null);
+  const executeInFlightRef = useRef(false);
+
+  const [assistBusy, setAssistBusy] = useState(false);
+  const [assistError, setAssistError] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<PayoutProposal | null>(null);
+  const [proposalApplied, setProposalApplied] = useState(false);
+
+  const [ownerWallet, setOwnerWallet] = useState<OwnerWalletState>({ status: "disconnected" });
+
+  useEffect(() => {
+    if (ownerWallet.status !== "connected") return;
+    const provider = getInjectedProvider();
+    if (!provider) return;
+    return attachOwnerWalletListeners(provider, {
+      onAccountChange: (address) => {
+        if (!address) {
+          setOwnerWallet({ status: "disconnected" });
+        } else {
+          setOwnerWallet((prev) => ({ ...prev, status: "connected", address, error: undefined }));
+        }
+      },
+      onChainChange: (chainId) => {
+        setOwnerWallet((prev) => ({ ...prev, chainId, error: undefined }));
+      },
+      onDisconnect: () => {
+        setOwnerWallet({ status: "disconnected" });
+      },
+    });
+  }, [ownerWallet.status]);
+
+  const handleConnectWallet = async () => {
+    setOwnerWallet((prev) => ({ ...prev, status: "connecting", error: undefined }));
+    const next = await connectReadOnlyOwnerWallet(getInjectedProvider());
+    setOwnerWallet(next);
+  };
+
+  const handleDisconnectWallet = () => {
+    setOwnerWallet({ status: "disconnected" });
+  };
 
   // Sync allowed settlement contracts when switching between demo/celo-mainnet and bsc-testnet
   useEffect(() => {
@@ -288,11 +386,14 @@ export function App() {
         quote,
         permissions,
         session,
+        identity,
       }),
-    [mode, draft, corridor, quote, permissions, session],
+    [mode, draft, corridor, quote, permissions, session, identity],
   );
 
   const handleExecutePayout = async () => {
+    if (executeInFlightRef.current) return;
+    executeInFlightRef.current = true;
     setExecutingPayout(true);
     setExecuteError(null);
     try {
@@ -309,6 +410,7 @@ export function App() {
         await refreshStatus();
       } else {
         setActivities(res.activities);
+        setLastPayoutResult(res.item);
         setReviewOpen(false);
         setDraft((prev) => ({
           ...prev,
@@ -320,12 +422,62 @@ export function App() {
     } catch (err) {
       setExecuteError(err instanceof Error ? err.message : "Payout execution failed.");
     } finally {
+      executeInFlightRef.current = false;
       setExecutingPayout(false);
     }
   };
 
+  const handlePrepareProposal = async (instruction: string) => {
+    setAssistBusy(true);
+    setAssistError(null);
+    setProposalApplied(false);
+    try {
+      const res = await preparePayoutProposal({ mode, instruction });
+      if (!res.ok) {
+        setAssistError(res.error);
+      } else {
+        setProposal(res.proposal);
+      }
+    } catch (err) {
+      setAssistError(err instanceof Error ? err.message : "Failed to prepare payout proposal.");
+    } finally {
+      setAssistBusy(false);
+    }
+  };
+
+  const handleApplyProposal = () => {
+    if (!proposal) return;
+    const p = proposal.proposedDraft;
+    setDraft((prev) => ({
+      ...prev,
+      id: `draft_${Date.now()}`,
+      recipientName: p.recipientName || prev.recipientName,
+      recipientWallet: p.recipientWallet || "",
+      amountUsdt: p.amountUsdt || prev.amountUsdt,
+      destinationCurrency: p.destinationCurrency ?? prev.destinationCurrency,
+      note: p.note,
+      outsideTeamConfirmed: false,
+      recipientConsentConfirmed: false,
+      createdAt: new Date().toISOString(),
+    }));
+    setProposalApplied(true);
+    setExecuteError(null);
+  };
+
+  const handleDiscardProposal = () => {
+    setProposal(null);
+    setProposalApplied(false);
+    setAssistError(null);
+  };
+
   if (route.view === "landing") {
-    return <LandingPage onOpenDesk={(section = "desk") => navigate("desk", section)} />;
+    return (
+      <LandingPage
+        onOpenDesk={(section = "desk") => navigate("desk", section)}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+      />
+    );
   }
 
   const awaitingReviewCount =
@@ -356,8 +508,9 @@ export function App() {
         mode={mode}
         onChangeMode={setMode}
         session={session}
+        activityCount={activities.length}
         mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
+        onCloseMobile={handleCloseMobileMenu}
       />
 
       <div className="main-area">
@@ -366,103 +519,92 @@ export function App() {
           mode={mode}
           onNavigateLanding={() => navigate("landing")}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          mobileMenuOpen={mobileMenuOpen}
+          mobileMenuBtnRef={mobileMenuBtnRef}
           notifications={notifications}
+          ownerWallet={ownerWallet}
+          onConnectWallet={() => void handleConnectWallet()}
+          onDisconnectWallet={handleDisconnectWallet}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
         />
 
         <main className="content-wrap">
           <div className="page-header">
             <div>
-              <h1 className="page-title">Your payout desk</h1>
-              <p className="page-subtitle">
-                Pay international freelancers from USD₮ to local stablecoins with owner-approved Altana session caps.
-              </p>
+              <h1 className="page-title">{PAGE_HEADERS[activeSection].title}</h1>
+              <p className="page-subtitle">{PAGE_HEADERS[activeSection].subtitle}</p>
             </div>
           </div>
 
-          <div className={`notice-banner ${mode !== "demo" && identity.altana.configured ? "live" : ""}`}>
-            <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
-            <div>
-              {backendDisconnected ? (
-                <span>
-                  <strong>API Disconnected:</strong> Cannot reach <span className="mono">/api</span>. Run{" "}
-                  <span className="mono">npm run dev</span> to start both Vite and the local server proxy.
-                </span>
-              ) : mode === "demo" ? (
-                <span>
-                  <strong>Prototype &amp; Demo Sandbox:</strong> Indicative FX rates are fetched live from Textile FX’s public Celo preview endpoint when online, while wallet permissions and payout execution remain <strong>simulated</strong> until you switch to BSC Testnet or Celo Mainnet with configured credentials.
-                </span>
-              ) : mode === "bsc-testnet" ? (
-                <span>
-                  <strong>Testnet Sandbox (BNB Chain Testnet · 97):</strong> Textile FX does not deploy on Celo Sepolia, so full Textile + Altana testnet execution runs on BSC Testnet (97). Testnet transactions verify integration mechanics and do not count for Celo mainnet judging.
-                </span>
-              ) : (
-                <span>
-                  <strong>Celo Mainnet (42220):</strong> Real funds and real Textile FX settlements require <span className="mono">ENABLE_MAINNET_EXECUTION=true</span>, funded Altana wallet, live Textile API key, and your explicit review modal confirmation.
-                </span>
-              )}
+          {(backendDisconnected || activeSection === "desk") && (
+            <div className={`notice-banner ${mode !== "demo" && identity.altana.configured ? "live" : ""}`}>
+              <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+              <div>
+                {backendDisconnected ? (
+                  <span>
+                    <strong>API Disconnected:</strong> Cannot reach <span className="mono">/api</span>. Run{" "}
+                    <span className="mono">npm run dev</span> to start both Vite and the local server proxy.
+                  </span>
+                ) : mode === "demo" ? (
+                  <span>
+                    <strong>Demo Sandbox:</strong> Indicative FX rates are fetched live from Textile FX’s public Celo preview endpoint when online, while wallet permissions and payout execution remain <strong>simulated</strong>.
+                  </span>
+                ) : mode === "bsc-testnet" ? (
+                  <span>
+                    <strong>Testnet Rehearsal (BSC Testnet · 97):</strong> Verifies Textile + Altana integration mechanics and does not count toward Celo Mainnet (42220) hackathon requirements.
+                  </span>
+                ) : (
+                  <span>
+                    <strong>Celo Mainnet (42220):</strong> Real funds and real Textile FX settlements require <span className="mono">ENABLE_MAINNET_EXECUTION=true</span>, funded Altana wallet, live Textile API key, ERC-8004 identity, ERC-8021 attribution, and your explicit review modal confirmation.
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
-          <KpiStrip
-            mode={mode}
-            permissions={permissions}
-            session={session}
-            awaitingReviewCount={awaitingReviewCount}
-            stagedUsdt={draft.amountUsdt}
-          />
+          {activeSection === "desk" && (
+            <KpiStrip
+              mode={mode}
+              permissions={permissions}
+              session={session}
+              awaitingReviewCount={awaitingReviewCount}
+              stagedUsdt={draft.amountUsdt}
+            />
+          )}
 
           {activeSection === "setup" ? (
-            <section className="card">
-              <div className="card-header">
-                <div>
-                  <h2 className="card-title">Environment &amp; safety boundaries</h2>
-                  <p className="card-desc">
-                    All credentials remain in server-side <span className="mono">.env</span> variables and are never exposed to the browser bundle.
-                  </p>
-                </div>
-                <span className="pill pill-mint">
-                  <ShieldCheck size={13} />
-                  Non-Custodial &amp; Deterministic
-                </span>
-              </div>
-              <div className="kv-list">
-                <div className="kv-row">
-                  <span className="kv-key mono">NERA_NETWORK_MODE</span>
-                  <span className="kv-val mono">demo | bsc-testnet | celo-mainnet</span>
-                </div>
-                <div className="kv-row">
-                  <span className="kv-key mono">ENABLE_MAINNET_EXECUTION</span>
-                  <span className="kv-val mono">Must be "true" to broadcast Celo mainnet txs</span>
-                </div>
-                <div className="kv-row">
-                  <span className="kv-key mono">TEXTILE_TEST_API_KEY / TEXTILE_API_KEY</span>
-                  <span className="kv-val">Server-side Textile FX v2 bearer keys (with includeAttribution=false)</span>
-                </div>
-                <div className="kv-row">
-                  <span className="kv-key mono">ALTANA_ADMIN_PRIVATE_KEY / ALTANA_SESSION_PRIVATE_KEY</span>
-                  <span className="kv-val">Owner admin key &amp; scoped session key kept exclusively on server</span>
-                </div>
-                <div className="kv-row">
-                  <span className="kv-key mono">CELO_ATTRIBUTION_CODE / GITHUB_REPO_SLUG</span>
-                  <span className="kv-val">Assigned Celo ERC-8021 code verified against repo slug</span>
-                </div>
-              </div>
-            </section>
+            <SetupSafetyPanel
+              mode={mode}
+              backendDisconnected={backendDisconnected}
+              identity={identity}
+              session={session}
+              ownerWallet={ownerWallet}
+            />
           ) : activeSection === "activity" ? (
             <ActivityList activities={activities} />
           ) : activeSection === "permissions" ? (
-            <PermissionsPanel
-              mode={mode}
-              corridor={corridor}
-              permissions={permissions}
-              onChangePermissions={setPermissions}
-              session={session}
-              granting={sessionBusy === "grant"}
-              revoking={sessionBusy === "revoke"}
-              actionError={sessionError}
-              onGrantSession={() => void handleGrantSession()}
-              onRevokeSession={() => void handleRevokeSession()}
-            />
+            <div className="col-stack">
+              <OwnerWalletCard
+                mode={mode}
+                wallet={ownerWallet}
+                altanaWalletAddress={identity.altana.walletAddress}
+                onConnect={() => void handleConnectWallet()}
+                onDisconnect={handleDisconnectWallet}
+              />
+              <PermissionsPanel
+                mode={mode}
+                corridor={corridor}
+                permissions={permissions}
+                onChangePermissions={setPermissions}
+                session={session}
+                granting={sessionBusy === "grant"}
+                revoking={sessionBusy === "revoke"}
+                actionError={sessionError}
+                onGrantSession={() => void handleGrantSession()}
+                onRevokeSession={() => void handleRevokeSession()}
+              />
+            </div>
           ) : activeSection === "identity" ? (
             <IdentityPanel
               mode={mode}
@@ -474,6 +616,22 @@ export function App() {
           ) : (
             <div className="desk-grid">
               <div className="col-stack">
+                <PayoutAssistantCard
+                  mode={mode}
+                  busy={assistBusy}
+                  error={assistError}
+                  proposal={proposal}
+                  appliedToForm={proposalApplied}
+                  policy={policy}
+                  onPrepareProposal={(instruction) => void handlePrepareProposal(instruction)}
+                  onApplyProposal={handleApplyProposal}
+                  onDiscardProposal={handleDiscardProposal}
+                  onOpenReview={() => {
+                    setExecuteError(null);
+                    setReviewOpen(true);
+                  }}
+                />
+
                 <PayoutForm
                   mode={mode}
                   draft={draft}
@@ -497,36 +655,29 @@ export function App() {
                   }}
                 />
 
-                <WorkflowSteps
-                  mode={mode}
-                  quote={quote}
-                  session={session}
-                  activities={activities}
-                />
-
-                <ActivityList activities={activities} />
+                {lastPayoutResult?.mode === "simulated" && (
+                  <div className="notice-banner" role="status">
+                    <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+                    <div>
+                      <strong>Simulated Demo Payout Recorded ({lastPayoutResult.id}):</strong>{" "}
+                      {lastPayoutResult.sellAmountDisplay} {lastPayoutResult.sellSymbol} →{" "}
+                      {lastPayoutResult.buyAmountDisplay} {lastPayoutResult.buySymbol} for{" "}
+                      {lastPayoutResult.recipientName}. No real funds moved and no transaction was
+                      broadcast.
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="col-stack">
-                <PermissionsPanel
+                <DeskSummaryCard
                   mode={mode}
-                  corridor={corridor}
-                  permissions={permissions}
-                  onChangePermissions={setPermissions}
+                  policy={policy}
                   session={session}
-                  granting={sessionBusy === "grant"}
-                  revoking={sessionBusy === "revoke"}
-                  actionError={sessionError}
-                  onGrantSession={() => void handleGrantSession()}
-                  onRevokeSession={() => void handleRevokeSession()}
-                />
-
-                <IdentityPanel
-                  mode={mode}
                   identity={identity}
-                  registering={registeringIdentity}
-                  registerError={identityError}
-                  onRegisterIdentity={() => void handleRegisterIdentity()}
+                  ownerWallet={ownerWallet}
+                  activityCount={activities.length}
+                  onSelectSection={(sec) => navigate("desk", sec)}
                 />
               </div>
             </div>

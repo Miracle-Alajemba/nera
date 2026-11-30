@@ -214,11 +214,25 @@ export async function getWalletAndIdentityStatus(mode: NetworkMode): Promise<{
     }
   }
 
+  const verifiedMainnetTx = disk.activities.find(
+    (a) =>
+      a.mode === "mainnet" &&
+      a.status === "confirmed" &&
+      a.attributionVerified === true &&
+      Boolean(a.txHash) &&
+      (!attr.code || Boolean(a.attributionCodes?.includes(attr.code))),
+  );
+
   return {
     session: sessionInfo,
     identity: {
       erc8004: erc8004Status,
-      attribution: attr,
+      attribution: {
+        ...attr,
+        verifiedOnTx: Boolean(verifiedMainnetTx),
+        verifiedTxHash: verifiedMainnetTx?.txHash as `0x${string}` | undefined,
+        verifiedCodes: verifiedMainnetTx?.attributionCodes,
+      },
       textile: {
         hasLiveKey: Boolean(getTextileApiKeyForChain(CELO_MAINNET_CHAIN_ID)),
         hasTestKey: Boolean(getTextileApiKeyForChain(BSC_TESTNET_CHAIN_ID)),
@@ -677,6 +691,32 @@ export async function executeOnchainPayout(params: {
     return { ok: false, error: "ALTANA_SESSION_PRIVATE_KEY is missing from .env." };
   }
 
+  const attr = getAttributionConfig();
+  if (mode === "celo-mainnet") {
+    if (attr.status !== "configured" || !attr.code) {
+      return {
+        ok: false,
+        error:
+          "Hackathon readiness check failed: CELO_ATTRIBUTION_CODE must be configured on the server before any Celo Mainnet payout (it cannot be added after execution).",
+      };
+    }
+    let hasErc8004 = disk.identity?.chainId === CELO_MAINNET_CHAIN_ID;
+    if (!hasErc8004) {
+      try {
+        hasErc8004 = (await erc8004AgentCount(CELO, activeSession.walletAddress)) > 0n;
+      } catch {
+        hasErc8004 = false;
+      }
+    }
+    if (!hasErc8004) {
+      return {
+        ok: false,
+        error:
+          "Hackathon readiness check failed: ERC-8004 agent identity must be registered on Celo Mainnet (42220) before executing a qualifying payout.",
+      };
+    }
+  }
+
   const spender = quote.spender ?? quote.transactions.swap.to;
   if (
     !corridor.settlementContracts.some((c) => c.toLowerCase() === spender.toLowerCase()) ||
@@ -800,8 +840,11 @@ export async function executeOnchainPayout(params: {
     try {
       const verified = await verifyTx({ client: publicClient, hash: result.transactionHash });
       if (verified) {
-        attributionVerified = true;
         attributionCodes = verified.codes;
+        attributionVerified =
+          attr.status === "configured" && attr.code
+            ? verified.codes.includes(attr.code)
+            : verified.codes.length > 0;
       }
     } catch {
       // Non-fatal verification failure

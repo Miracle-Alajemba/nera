@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getCorridorConfig, parseTokenAmount } from "../shared/corridors.js";
@@ -8,7 +9,7 @@ import { deriveAuthorizedSessionPermissions } from "../server/altana.js";
 import { app } from "../server/index.js";
 import { saveState, type PersistedSessionState } from "../server/state.js";
 
-const STATE_FILE = path.resolve(process.cwd(), ".nera-state.json");
+const STATE_FILE = path.join(os.tmpdir(), `nera-auth-test-${process.pid}.json`);
 
 function makeMockDraft(overrides: Partial<PayoutDraft> = {}): PayoutDraft {
   return {
@@ -119,21 +120,16 @@ async function postExecute(body: Record<string, unknown>): Promise<{
 
 describe("server-side payout authorization", () => {
   const prevEnv = { ...process.env };
-  let hadStateFile = false;
-  let originalState = "";
 
   beforeEach(() => {
-    hadStateFile = fs.existsSync(STATE_FILE);
-    originalState = hadStateFile ? fs.readFileSync(STATE_FILE, "utf8") : "";
+    process.env.NERA_STATE_FILE = STATE_FILE;
     if (fs.existsSync(STATE_FILE)) fs.unlinkSync(STATE_FILE);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
     process.env = { ...prevEnv };
-    if (hadStateFile) {
-      fs.writeFileSync(STATE_FILE, originalState, "utf8");
-    } else if (fs.existsSync(STATE_FILE)) {
+    if (fs.existsSync(STATE_FILE)) {
       fs.unlinkSync(STATE_FILE);
     }
   });

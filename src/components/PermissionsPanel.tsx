@@ -88,7 +88,7 @@ export function PermissionsPanel({
           padding: "10px 12px",
           borderRadius: 10,
           background: isEnforced ? "var(--bg-mint-soft)" : "var(--bg-subtle)",
-          color: isEnforced ? "#0d5439" : "var(--text-secondary)",
+          color: isEnforced ? "var(--accent-evergreen)" : "var(--text-secondary)",
           fontSize: "0.8rem",
           marginBottom: 14,
           lineHeight: 1.45,

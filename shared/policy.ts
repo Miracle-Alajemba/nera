@@ -3,6 +3,7 @@ import { parseTokenAmount } from "./corridors.js";
 import type {
   ActiveSessionInfo,
   CorridorConfig,
+  IdentityAttributionStatus,
   NetworkMode,
   PayoutDraft,
   PolicyEvaluation,
@@ -21,6 +22,7 @@ export function evaluatePayoutPolicy(params: {
   quote: QuoteResult | null;
   permissions: SessionPermissionsConfig;
   session: ActiveSessionInfo;
+  identity?: IdentityAttributionStatus;
   nowMs?: number;
 }): PolicyEvaluation {
   const {
@@ -30,6 +32,7 @@ export function evaluatePayoutPolicy(params: {
     quote,
     permissions,
     session,
+    identity,
     nowMs = Date.now(),
   } = params;
   const checks: PolicyEvaluation["checks"] = [];
@@ -217,7 +220,11 @@ export function evaluatePayoutPolicy(params: {
         ? "Quote is stale or does not match the current chain, destination token, or USD₮ amount."
         : !quoteModeValid
           ? mode === "demo"
-            ? "Textile FX quote is unavailable."
+            ? quote.unavailableReason === "unsupported_corridor" || !corridor.textileSupported
+              ? "Corridor is not supported on Textile FX."
+              : quote.unavailableReason === "no_quote"
+                ? "Supported corridor, but Textile FX currently has no active maker quote for this amount."
+                : "Textile FX quote is unavailable."
             : "Live execution requires locking a firm 60s Textile FX quote first."
           : !quoteFresh
             ? "Firm quote expired; request a fresh quote."
@@ -225,6 +232,41 @@ export function evaluatePayoutPolicy(params: {
               ? `Firm quote valid until ${new Date(quote.expiresAt).toLocaleTimeString()}.`
               : "Indicative live preview matches current corridor & amount (simulated demo only).",
   });
+
+  // 8. Hackathon Celo Mainnet readiness (attribution tag + ERC-8004 identity)
+  if (mode === "celo-mainnet") {
+    const attrReady = identity?.attribution.status === "configured";
+    const ercReady = identity?.erc8004.status === "registered";
+    const readinessOk = attrReady && ercReady;
+    const missingItems: string[] = [];
+    if (!attrReady) {
+      missingItems.push(
+        identity?.attribution.status === "invalid"
+          ? "valid CELO_ATTRIBUTION_CODE (current code is invalid)"
+          : "configured CELO_ATTRIBUTION_CODE",
+      );
+    }
+    if (!ercReady) {
+      missingItems.push("registered ERC-8004 agent identity on Celo Mainnet (42220)");
+    }
+
+    checks.push({
+      id: "hackathon_readiness",
+      label: "Celo Mainnet hackathon readiness (ERC-8004 & ERC-8021)",
+      passed: readinessOk,
+      detail: readinessOk
+        ? `Ready for qualifying Celo Mainnet payout: ERC-8004 #${identity?.erc8004.agentId ?? "registered"} & attribution tag ${identity?.attribution.code ?? "configured"}.`
+        : `Blocked: missing ${missingItems.join(" and ")}. Attribution code must be applied before the first qualifying transaction.`,
+    });
+  } else if (mode === "bsc-testnet") {
+    checks.push({
+      id: "hackathon_readiness",
+      label: "Network qualification (Rehearsal only)",
+      passed: true,
+      detail:
+        "BNB Smart Chain Testnet (97) is rehearsal only and does not count toward the hackathon’s Celo Mainnet (42220) requirement.",
+    });
+  }
 
   return {
     allowed: checks.every((c) => c.passed),

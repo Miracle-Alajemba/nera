@@ -33,7 +33,11 @@ export interface NeraDiskState {
   activities: PayoutActivityItem[];
 }
 
-const STATE_FILE = path.resolve(process.cwd(), ".nera-state.json");
+function getStateFilePath(): string {
+  return process.env.NERA_STATE_FILE
+    ? path.resolve(process.env.NERA_STATE_FILE)
+    : path.resolve(process.cwd(), ".nera-state.json");
+}
 
 const DEFAULT_STATE: NeraDiskState = {
   session: null,
@@ -42,9 +46,10 @@ const DEFAULT_STATE: NeraDiskState = {
 };
 
 export function loadState(): NeraDiskState {
+  const stateFile = getStateFilePath();
   try {
-    if (!fs.existsSync(STATE_FILE)) return structuredClone(DEFAULT_STATE);
-    const raw = fs.readFileSync(STATE_FILE, "utf8");
+    if (!fs.existsSync(stateFile)) return structuredClone(DEFAULT_STATE);
+    const raw = fs.readFileSync(stateFile, "utf8");
     const parsed = JSON.parse(raw) as Partial<NeraDiskState>;
     return {
       session: parsed.session ?? null,
@@ -57,7 +62,7 @@ export function loadState(): NeraDiskState {
 }
 
 export function saveState(next: NeraDiskState): void {
-  fs.writeFileSync(STATE_FILE, JSON.stringify(next, null, 2), "utf8");
+  fs.writeFileSync(getStateFilePath(), JSON.stringify(next, null, 2), "utf8");
 }
 
 export function appendActivity(item: PayoutActivityItem): NeraDiskState {
@@ -70,12 +75,14 @@ export function appendActivity(item: PayoutActivityItem): NeraDiskState {
 export function findDuplicateActivity(params: {
   idempotencyKey?: string;
   rfqId?: string;
+  draftId?: string;
 }): PayoutActivityItem | undefined {
   const state = loadState();
   return state.activities.find((a) => {
     if (a.status !== "pending" && a.status !== "confirmed") return false;
     if (params.rfqId && a.rfqId === params.rfqId) return true;
     if (params.idempotencyKey && a.idempotencyKey === params.idempotencyKey) return true;
+    if (params.draftId && a.draftId === params.draftId) return true;
     return false;
   });
 }

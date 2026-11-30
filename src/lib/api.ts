@@ -1,3 +1,4 @@
+import type { PayoutProposal } from "../../shared/payoutAssistant.js";
 import type {
   ActiveSessionInfo,
   CorridorConfig,
@@ -106,6 +107,20 @@ export async function registerAgentIdentity(params: {
   });
   return (await res.json()) as
     | { ok: true; agentId: string; txHash: string }
+    | { ok: false; error: string };
+}
+
+export async function preparePayoutProposal(params: {
+  mode: NetworkMode;
+  instruction: string;
+}): Promise<{ ok: true; proposal: PayoutProposal } | { ok: false; error: string }> {
+  const res = await fetch("/api/payout/assist", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  return (await res.json()) as
+    | { ok: true; proposal: PayoutProposal }
     | { ok: false; error: string };
 }
 

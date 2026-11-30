@@ -76,6 +76,20 @@ describe("evaluatePayoutPolicy", () => {
       quote: baseQuote,
       permissions: basePermissions,
       session: activeSession,
+      identity: {
+        erc8004: {
+          status: "registered",
+          registryAddress: "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+          chainId: 42220,
+          agentId: "42",
+        },
+        attribution: {
+          status: "configured",
+          code: "nera-celo-01",
+        },
+        textile: { hasLiveKey: true, hasTestKey: false, previewAvailable: true },
+        altana: { configured: true, mainnetExecutionEnabled: true },
+      },
     });
     expect(res.allowed).toBe(true);
     expect(res.enforcementLayer).toBe("altana_onchain_session");

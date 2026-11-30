@@ -23,6 +23,8 @@ export interface CorridorConfig {
 
 export interface QuoteResult {
   mode: "live_preview" | "firm_quote" | "simulated_fallback" | "unavailable";
+  unavailableReason?: "unsupported_corridor" | "no_quote" | "invalid_amount" | "network_error";
+  quoteReason?: string;
   chainId: number;
   sellSymbol: string;
   buySymbol: string;
@@ -101,6 +103,9 @@ export interface IdentityAttributionStatus {
     combinedCodes?: string[];
     repoSlug?: string;
     repoMatchesCode?: boolean;
+    verifiedOnTx?: boolean;
+    verifiedTxHash?: `0x${string}`;
+    verifiedCodes?: string[];
     error?: string;
   };
   textile: {
@@ -144,6 +149,7 @@ export interface PolicyEvaluation {
 export interface PayoutActivityItem {
   id: string;
   idempotencyKey?: string;
+  draftId?: string;
   mode: "simulated" | "testnet" | "mainnet";
   status: "awaiting_review" | "pending" | "confirmed" | "failed" | "revoked";
   recipientName: string;
@@ -154,6 +160,13 @@ export interface PayoutActivityItem {
   buySymbol: string;
   feeDisplay: string;
   rateDisplay: string;
+  quoteType?: "indicative_preview" | "firm_quote" | "none";
+  quoteExpiresAt?: string;
+  chainId?: number;
+  networkName?: string;
+  settlementContract?: string;
+  sessionStatusAtExecution?: ActiveSessionInfo["status"];
+  note?: string;
   callsId?: string;
   txHash?: string;
   explorerUrl?: string;

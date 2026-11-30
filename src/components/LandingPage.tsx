@@ -9,11 +9,14 @@ import {
   Globe2,
   Lock,
   Menu,
+  Moon,
   ShieldCheck,
   SlidersHorizontal,
+  Sun,
   X,
 } from "lucide-react";
 import { BrandMark } from "./BrandMark.js";
+import type { ThemeMode } from "../lib/theme.js";
 import type { NavSection } from "./Sidebar.js";
 import freelancerStudioImg from "../assets/freelancer-studio.jpg";
 import ownerReviewImg from "../assets/owner-review.jpg";
@@ -27,6 +30,8 @@ gsap.registerPlugin(ScrollTrigger);
 
 interface LandingPageProps {
   onOpenDesk: (section?: NavSection) => void;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
 }
 
 const FLOW_STEPS = [
@@ -60,7 +65,11 @@ function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
-export function LandingPage({ onOpenDesk }: LandingPageProps) {
+export function LandingPage({
+  onOpenDesk,
+  theme = "light",
+  onToggleTheme,
+}: LandingPageProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const previewBodyRef = useRef<HTMLDivElement | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -149,6 +158,22 @@ export function LandingPage({ onOpenDesk }: LandingPageProps) {
           </nav>
 
           <div className="landing-nav-actions">
+            {onToggleTheme && (
+              <button
+                type="button"
+                className="icon-btn theme-toggle-btn"
+                aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+                aria-pressed={theme === "dark"}
+                title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+                onClick={onToggleTheme}
+              >
+                {theme === "dark" ? (
+                  <Sun size={16} aria-hidden="true" />
+                ) : (
+                  <Moon size={16} aria-hidden="true" />
+                )}
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-primary"

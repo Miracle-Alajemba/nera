@@ -53,19 +53,19 @@ export const CELO_LOCAL_STABLES: Record<
   },
   wARS: {
     symbol: "wARS",
-    name: "Wrapped Argentine Peso",
+    name: "Ripio Argentine Peso",
     address: "0x0DC4F92879B7670e5f4e4e6e3c801D229129D90D",
     decimals: 18,
   },
   wMXN: {
     symbol: "wMXN",
-    name: "Wrapped Mexican Peso",
+    name: "Ripio Mexican Peso",
     address: "0x337E7456B420bD3481e7FA61fA9850343d610d34",
     decimals: 18,
   },
   wCOP: {
     symbol: "wCOP",
-    name: "Wrapped Colombian Peso",
+    name: "Ripio Colombian Peso",
     address: "0x8a1D45e102e886510e891d2Ec656a708991e2D76",
     decimals: 18,
   },

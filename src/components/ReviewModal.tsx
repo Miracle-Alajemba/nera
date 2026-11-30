@@ -43,7 +43,10 @@ export function ReviewModal({
   const [ownerChecked, setOwnerChecked] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setOwnerChecked(false);
+      return;
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
@@ -178,9 +181,9 @@ export function ReviewModal({
           {policy.checks.map((c) => (
             <div key={c.id} className={`check-item ${c.passed ? "" : "fail"}`}>
               {c.passed ? (
-                <CheckCircle2 size={16} color="#0d5439" style={{ flexShrink: 0, marginTop: 1 }} />
+                <CheckCircle2 size={16} color="var(--accent-evergreen)" style={{ flexShrink: 0, marginTop: 1 }} />
               ) : (
-                <XCircle size={16} color="#b91c1c" style={{ flexShrink: 0, marginTop: 1 }} />
+                <XCircle size={16} color="var(--accent-rose)" style={{ flexShrink: 0, marginTop: 1 }} />
               )}
               <div>
                 <div style={{ fontWeight: 600 }}>{c.label}</div>

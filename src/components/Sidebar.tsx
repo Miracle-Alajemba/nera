@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -20,19 +20,31 @@ interface SidebarProps {
   mode: NetworkMode;
   onChangeMode: (mode: NetworkMode) => void;
   session: ActiveSessionInfo;
+  activityCount?: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
 
-const WORKSPACE_ITEMS: Array<{ id: NavSection; label: string; icon: typeof LayoutDashboard }> = [
-  { id: "desk", label: "Payout Desk", icon: LayoutDashboard },
-  { id: "activity", label: "Activity & Ledger", icon: Activity },
-];
-
-const GOVERNANCE_ITEMS: Array<{ id: NavSection; label: string; icon: typeof LayoutDashboard }> = [
-  { id: "permissions", label: "Agent Permissions", icon: ShieldCheck },
-  { id: "identity", label: "Identity & Tags", icon: BadgeCheck },
-  { id: "setup", label: "Setup & Safety", icon: Settings },
+export const SIDEBAR_NAV_GROUPS: Array<{
+  heading: string;
+  items: Array<{ id: NavSection; label: string; icon: typeof LayoutDashboard }>;
+}> = [
+  {
+    heading: "Payouts",
+    items: [{ id: "desk", label: "Payout Desk", icon: LayoutDashboard }],
+  },
+  {
+    heading: "Activity",
+    items: [{ id: "activity", label: "Activity & Ledger", icon: Activity }],
+  },
+  {
+    heading: "Agent Setup",
+    items: [
+      { id: "permissions", label: "Agent Permissions", icon: ShieldCheck },
+      { id: "identity", label: "Identity & Tags", icon: BadgeCheck },
+      { id: "setup", label: "Setup & Safety", icon: Settings },
+    ],
+  },
 ];
 
 export function Sidebar({
@@ -42,11 +54,15 @@ export function Sidebar({
   mode,
   onChangeMode,
   session,
+  activityCount = 0,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
   useEffect(() => {
     if (!mobileOpen) return;
+    closeBtnRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCloseMobile();
     };
@@ -54,7 +70,7 @@ export function Sidebar({
     return () => window.removeEventListener("keydown", onKey);
   }, [mobileOpen, onCloseMobile]);
 
-  const walletConnected = Boolean(session.walletAddress);
+  const altanaWalletConfigured = Boolean(session.walletAddress);
   const dotClass =
     mode === "demo"
       ? "dot-amber"
@@ -64,20 +80,20 @@ export function Sidebar({
 
   const statusText =
     mode === "demo"
-      ? "Prototype Sandbox"
-      : !walletConnected
-        ? "Wallet Disconnected"
+      ? "Demo Sandbox (Simulated)"
+      : !altanaWalletConfigured
+        ? "Altana Wallet Unconfigured"
         : session.status === "enforced_onchain"
           ? "Altana Session Active"
           : session.status === "revoked"
-            ? "Session Revoked"
-            : "Wallet Ready (No Session)";
+            ? "Altana Session Revoked"
+            : "Altana Ready (No Session)";
 
   const renderNavGroup = (
     heading: string,
     items: Array<{ id: NavSection; label: string; icon: typeof LayoutDashboard }>,
   ) => (
-    <div>
+    <div key={heading}>
       <div className="sidebar-group-label">{heading}</div>
       <div className="sidebar-nav">
         {items.map((item) => {
@@ -94,8 +110,11 @@ export function Sidebar({
                 onCloseMobile();
               }}
             >
-              <Icon size={17} />
-              <span>{item.label}</span>
+              <Icon size={17} aria-hidden="true" />
+              <span style={{ flex: 1 }}>{item.label}</span>
+              {item.id === "activity" && activityCount > 0 && (
+                <span className="sidebar-count-pill">{activityCount}</span>
+              )}
             </button>
           );
         })}
@@ -132,6 +151,7 @@ export function Sidebar({
             </button>
             {mobileOpen && (
               <button
+                ref={closeBtnRef}
                 type="button"
                 onClick={onCloseMobile}
                 aria-label="Close navigation menu"
@@ -150,8 +170,7 @@ export function Sidebar({
           </div>
 
           <nav className="sidebar-nav-groups" aria-label="Dashboard sections">
-            {renderNavGroup("Workspace", WORKSPACE_ITEMS)}
-            {renderNavGroup("Governance", GOVERNANCE_ITEMS)}
+            {SIDEBAR_NAV_GROUPS.map((group) => renderNavGroup(group.heading, group.items))}
           </nav>
         </div>
 
