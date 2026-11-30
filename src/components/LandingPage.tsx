@@ -164,14 +164,17 @@ export function LandingPage({
                 className="icon-btn theme-toggle-btn"
                 aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
                 aria-pressed={theme === "dark"}
+                data-theme-state={theme}
                 title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
                 onClick={onToggleTheme}
               >
-                {theme === "dark" ? (
-                  <Sun size={16} aria-hidden="true" />
-                ) : (
-                  <Moon size={16} aria-hidden="true" />
-                )}
+                <span key={theme} className="theme-toggle-icon">
+                  {theme === "dark" ? (
+                    <Sun size={16} aria-hidden="true" />
+                  ) : (
+                    <Moon size={16} aria-hidden="true" />
+                  )}
+                </span>
               </button>
             )}
             <button

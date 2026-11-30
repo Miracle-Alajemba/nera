@@ -43,7 +43,13 @@ import {
   type OwnerWalletState,
 } from "./lib/ownerWallet.js";
 import { parseRoute, routeToPath, type AppRoute } from "./lib/routes.js";
-import { applyTheme, getInitialTheme, persistTheme, type ThemeMode } from "./lib/theme.js";
+import {
+  applyTheme,
+  getInitialTheme,
+  persistTheme,
+  runThemeTransition,
+  type ThemeMode,
+} from "./lib/theme.js";
 
 const PAGE_HEADERS: Record<NavSection, { title: string; subtitle: string }> = {
   desk: {
@@ -126,8 +132,11 @@ export function App() {
   }, [theme]);
 
   const handleToggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
-  }, []);
+    const next: ThemeMode = theme === "dark" ? "light" : "dark";
+    runThemeTransition(next, () => {
+      setTheme(next);
+    });
+  }, [theme]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
 
