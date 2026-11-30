@@ -304,6 +304,11 @@ export function App() {
   }, [route.view, refreshPreview]);
 
   const handleRequestFirmQuote = async () => {
+    const numeric = Number(draft.amountUsdt);
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+      setFirmQuoteError("Enter a USD₮ payout amount greater than 0 before requesting a firm quote.");
+      return;
+    }
     setLoadingFirmQuote(true);
     setFirmQuoteError(null);
     try {

@@ -52,7 +52,13 @@ export function PayoutForm({
     quote?.mode === "firm_quote"
       ? { label: "Firm Quote (Reserved)", cls: "pill-mint" }
       : quote?.mode === "live_preview"
-        ? { label: "Live Textile Preview", cls: "pill-mint" }
+        ? {
+            label:
+              mode === "demo"
+                ? "Indicative Preview · Demo Simulated"
+                : "Indicative Preview (Not Firm)",
+            cls: "pill-amber",
+          }
         : !corridor.textileSupported || quote?.unavailableReason === "unsupported_corridor"
           ? { label: "Unsupported Corridor", cls: "pill-rose" }
           : quote?.unavailableReason === "no_quote"
@@ -63,6 +69,13 @@ export function PayoutForm({
 
   const hasValidQuoteAmounts =
     quote?.mode === "live_preview" || quote?.mode === "firm_quote";
+
+  const sendAmountFormatted =
+    hasValidQuoteAmounts && quote.sellAmountAtomic !== "0"
+      ? `${formatTokenAmount(quote.sellAmountAtomic, quote.sellDecimals, 4)} ${quote.sellSymbol}`
+      : draft.amountUsdt && Number(draft.amountUsdt) > 0
+        ? `${draft.amountUsdt} ${corridor.sellToken.symbol}`
+        : "—";
 
   const expectedLocal =
     hasValidQuoteAmounts && quote.buyAmountAtomic !== "0"
@@ -214,6 +227,10 @@ export function PayoutForm({
 
         <div className="quote-meta-grid">
           <div>
+            <span className="quote-meta-label">Send Amount</span>
+            <span className="mono">{sendAmountFormatted}</span>
+          </div>
+          <div>
             <span className="quote-meta-label">Effective FX Rate</span>
             <span className="mono">{hasValidQuoteAmounts ? quote.effectiveRateDisplay : "—"}</span>
           </div>
@@ -222,23 +239,53 @@ export function PayoutForm({
             <span className="mono">{feeFormatted}</span>
           </div>
           <div>
+            <span className="quote-meta-label">Destination Corridor</span>
+            <span className="mono">
+              {corridor.chainName} · {corridor.sellToken.symbol} → {corridor.buyToken.symbol}
+            </span>
+          </div>
+          <div>
             <span className="quote-meta-label">
-              {quote?.expiresAt ? "Firm Quote Expiry" : "Maker Liquidity Depth"}
+              {quote?.mode === "firm_quote" ? "Quote ID (RFQ)" : "Maker Liquidity Depth"}
             </span>
             <span className="mono">
-              {quote?.expiresAt
+              {quote?.mode === "firm_quote" ? quote.rfqId ?? "—" : availableDepth}
+            </span>
+          </div>
+          <div>
+            <span className="quote-meta-label">
+              {quote?.mode === "firm_quote" ? "Firm Quote Expiry" : "Quote Status"}
+            </span>
+            <span className="mono">
+              {quote?.mode === "firm_quote" && quote.expiresAt
                 ? new Date(quote.expiresAt).toLocaleTimeString()
-                : availableDepth}
+                : quote?.mode === "live_preview"
+                  ? "Indicative only"
+                  : "Not quoted"}
             </span>
           </div>
         </div>
 
         <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-          {loadingPreview ? "Fetching live Textile FX preview..." : quote?.note ?? "Enter a valid amount to fetch a live preview."}
+          {loadingPreview
+            ? "Fetching live Textile FX preview..."
+            : quote?.note ?? "Enter a valid amount to fetch a live preview."}
         </div>
+
+        {mode !== "demo" && quote?.mode !== "firm_quote" && (
+          <div style={{ fontSize: "0.78rem", color: "var(--accent-amber)", fontWeight: 600 }}>
+            Indicative previews cannot be executed onchain. Click “Lock Firm Quote” when ready to
+            reserve a binding Textile FX quote.
+          </div>
+        )}
       </div>
 
-      {firmQuoteError && <div className="error-box">{firmQuoteError}</div>}
+      {firmQuoteError && (
+        <div className="error-box" role="alert">
+          <strong>Firm quote unavailable:</strong> {firmQuoteError} Adjust the amount or click
+          “Lock Firm Quote” to retry.
+        </div>
+      )}
 
       <div className="btn-row">
         <button

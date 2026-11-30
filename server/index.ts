@@ -21,7 +21,11 @@ import {
   revokeOnchainSession,
 } from "./altana.js";
 import { appendActivity, findDuplicateActivity, loadState } from "./state.js";
-import { fetchTextilePreview, requestTextileFirmQuote } from "./textile.js";
+import {
+  fetchTextilePreview,
+  requestTextileFirmQuote,
+  resolveAndValidateServerFirmQuote,
+} from "./textile.js";
 
 const app = express();
 app.use(cors({ origin: [/^http:\/\/localhost:\d+$/, /^http:\/\/127\.0\.0\.1:\d+$/] }));
@@ -262,11 +266,26 @@ app.post("/api/payout/execute", async (req, res) => {
     const effectivePermissions: SessionPermissionsConfig =
       mode === "demo" ? clientPermissions! : liveAuth!.permissions;
 
+    const serverFirmQuote =
+      mode === "demo"
+        ? null
+        : resolveAndValidateServerFirmQuote({
+            rfqId: quote?.rfqId,
+            corridor,
+            amountUsdt: draft.amountUsdt,
+            taker: walletStatus.session.walletAddress,
+          });
+
+    // In live modes, never trust quote details echoed back by the browser.
+    // Use only the authoritative firm quote bound server-side to corridor, amount, wallet, and expiry.
+    const effectiveQuote: QuoteResult | null =
+      mode === "demo" ? (quote ?? null) : serverFirmQuote?.ok ? serverFirmQuote.quote : null;
+
     const policy = evaluatePayoutPolicy({
       mode,
       draft,
       corridor,
-      quote: quote ?? null,
+      quote: effectiveQuote,
       permissions: effectivePermissions,
       session: walletStatus.session,
       identity: walletStatus.identity,
@@ -276,6 +295,15 @@ app.post("/api/payout/execute", async (req, res) => {
       res.status(400).json({
         ok: false,
         error: liveAuth.error,
+        policy,
+      });
+      return;
+    }
+
+    if (serverFirmQuote && !serverFirmQuote.ok) {
+      res.status(400).json({
+        ok: false,
+        error: serverFirmQuote.message,
         policy,
       });
       return;
@@ -292,15 +320,18 @@ app.post("/api/payout/execute", async (req, res) => {
 
     const activityMetadata = {
       quoteType:
-        quote?.mode === "firm_quote"
+        effectiveQuote?.mode === "firm_quote"
           ? ("firm_quote" as const)
-          : quote?.mode === "live_preview"
+          : effectiveQuote?.mode === "live_preview"
             ? ("indicative_preview" as const)
             : ("none" as const),
-      quoteExpiresAt: quote?.expiresAt,
+      quoteExpiresAt: effectiveQuote?.expiresAt,
       chainId: corridor.chainId,
       networkName: mode === "demo" ? "Demo Sandbox (Celo Mainnet preview)" : corridor.chainName,
-      settlementContract: quote?.spender ?? quote?.transactions?.swap?.to ?? corridor.settlementContracts[0],
+      settlementContract:
+        effectiveQuote?.spender ??
+        effectiveQuote?.transactions?.swap?.to ??
+        corridor.settlementContracts[0],
       sessionStatusAtExecution: walletStatus.session.status,
       note: draft.note?.trim() || undefined,
     };
@@ -336,7 +367,7 @@ app.post("/api/payout/execute", async (req, res) => {
       return;
     }
 
-    if (!quote) {
+    if (!effectiveQuote) {
       res.status(400).json({ ok: false, error: "Firm quote is required for live execution." });
       return;
     }
@@ -344,7 +375,7 @@ app.post("/api/payout/execute", async (req, res) => {
     const execution = await executeOnchainPayout({
       mode,
       corridor,
-      quote,
+      quote: effectiveQuote,
       recipientWallet: draft.recipientWallet as `0x${string}`,
     });
 
@@ -359,11 +390,11 @@ app.post("/api/payout/execute", async (req, res) => {
         recipientWallet: draft.recipientWallet,
         sellAmountDisplay: draft.amountUsdt,
         sellSymbol: corridor.sellToken.symbol,
-        buyAmountDisplay: formatTokenAmount(quote.buyAmountAtomic, quote.buyDecimals, 2),
+        buyAmountDisplay: formatTokenAmount(effectiveQuote.buyAmountAtomic, effectiveQuote.buyDecimals, 2),
         buySymbol: corridor.buyToken.symbol,
-        feeDisplay: `${formatTokenAmount(quote.feeAmountAtomic, quote.sellDecimals, 4)} ${corridor.sellToken.symbol}`,
-        rateDisplay: quote.effectiveRateDisplay,
-        rfqId: quote.rfqId,
+        feeDisplay: `${formatTokenAmount(effectiveQuote.feeAmountAtomic, effectiveQuote.sellDecimals, 4)} ${corridor.sellToken.symbol}`,
+        rateDisplay: effectiveQuote.effectiveRateDisplay,
+        rfqId: effectiveQuote.rfqId,
         ...activityMetadata,
         errorMessage: execution.error,
         createdAt: new Date().toISOString(),
@@ -384,14 +415,14 @@ app.post("/api/payout/execute", async (req, res) => {
         recipientWallet: draft.recipientWallet,
         sellAmountDisplay: draft.amountUsdt,
         sellSymbol: corridor.sellToken.symbol,
-        buyAmountDisplay: formatTokenAmount(quote.buyAmountAtomic, quote.buyDecimals, 2),
+        buyAmountDisplay: formatTokenAmount(effectiveQuote.buyAmountAtomic, effectiveQuote.buyDecimals, 2),
         buySymbol: corridor.buyToken.symbol,
-        feeDisplay: `${formatTokenAmount(quote.feeAmountAtomic, quote.sellDecimals, 4)} ${corridor.sellToken.symbol}`,
-        rateDisplay: quote.effectiveRateDisplay,
+        feeDisplay: `${formatTokenAmount(effectiveQuote.feeAmountAtomic, effectiveQuote.sellDecimals, 4)} ${corridor.sellToken.symbol}`,
+        rateDisplay: effectiveQuote.effectiveRateDisplay,
         callsId: execution.callsId,
         txHash: execution.txHash,
         explorerUrl: execution.explorerUrl,
-        rfqId: quote.rfqId,
+        rfqId: effectiveQuote.rfqId,
         ...activityMetadata,
         createdAt: new Date().toISOString(),
       };
@@ -416,16 +447,16 @@ app.post("/api/payout/execute", async (req, res) => {
       recipientWallet: draft.recipientWallet,
       sellAmountDisplay: draft.amountUsdt,
       sellSymbol: corridor.sellToken.symbol,
-      buyAmountDisplay: formatTokenAmount(quote.buyAmountAtomic, quote.buyDecimals, 2),
+      buyAmountDisplay: formatTokenAmount(effectiveQuote.buyAmountAtomic, effectiveQuote.buyDecimals, 2),
       buySymbol: corridor.buyToken.symbol,
-      feeDisplay: `${formatTokenAmount(quote.feeAmountAtomic, quote.sellDecimals, 4)} ${corridor.sellToken.symbol}`,
-      rateDisplay: quote.effectiveRateDisplay,
+      feeDisplay: `${formatTokenAmount(effectiveQuote.feeAmountAtomic, effectiveQuote.sellDecimals, 4)} ${corridor.sellToken.symbol}`,
+      rateDisplay: effectiveQuote.effectiveRateDisplay,
       callsId: execution.callsId,
       txHash: execution.txHash,
       explorerUrl: execution.explorerUrl,
       attributionVerified: execution.attributionVerified,
       attributionCodes: execution.attributionCodes,
-      rfqId: quote.rfqId,
+      rfqId: effectiveQuote.rfqId,
       ...activityMetadata,
       createdAt: new Date().toISOString(),
     };
