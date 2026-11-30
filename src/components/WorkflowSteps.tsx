@@ -72,9 +72,9 @@ export function WorkflowSteps({ mode, quote, session, activities }: WorkflowStep
             >
               <span>{s.num}</span>
               {s.done ? (
-                <CheckCircle2 size={15} color="#0d5439" />
+                <CheckCircle2 size={15} color="var(--accent-evergreen)" />
               ) : (
-                <CircleDot size={15} color="#6e8077" />
+                <CircleDot size={15} color="var(--text-muted)" />
               )}
             </div>
             <div className="step-title">{s.title}</div>
