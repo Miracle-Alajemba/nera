@@ -18,7 +18,6 @@ import {
 import { BrandMark } from "./BrandMark.js";
 import type { ThemeMode } from "../lib/theme.js";
 import type { NavSection } from "./Sidebar.js";
-import freelancerStudioImg from "../assets/freelancer-studio.jpg";
 import ownerReviewImg from "../assets/owner-review.jpg";
 import {
   CORRIDOR_BOUNDARY_NOTE,
@@ -223,17 +222,21 @@ export function LandingPage({
       </header>
 
       <main>
-        {/* Instant-clarity Hero */}
+        {/* Business-focused Hero */}
         <section className="landing-hero">
-          <div className="landing-container">
+          <div className="landing-container landing-hero-grid">
             <div className="landing-hero-intro">
+              <span className="landing-eyebrow hero-stagger">
+                CROSS-BORDER PAYOUTS FOR SMALL BUSINESSES
+              </span>
+
               <h1 className="landing-h1 hero-stagger">
-                Pay global freelancers in local stablecoins, <em>with your rules first.</em>
+                Pay your global team. <em>Stay in control.</em>
               </h1>
 
               <p className="landing-lead hero-stagger">
-                A small-business payout desk to plan USD₮ transfers into local stablecoins through
-                Textile FX, bounded by Altana spend caps and your explicit approval.
+                Plan freelancer payouts from USD₮ to supported local stablecoins. Review the
+                recipient, indicative rate, and agent limits before you decide what happens next.
               </p>
 
               <div className="landing-cta-row hero-stagger">
@@ -242,128 +245,129 @@ export function LandingPage({
                   className="btn btn-primary btn-lg"
                   onClick={() => handleOpenSection("desk")}
                 >
-                  Open payout desk
+                  Plan a payout
                   <ArrowRight size={17} aria-hidden="true" />
                 </button>
                 <a href="#how-it-works" className="btn btn-secondary btn-lg">
-                  How it works
+                  See how it works
                 </a>
+              </div>
+
+              <div className="landing-hero-trust hero-stagger" aria-label="Core safeguards">
+                <span>
+                  <CheckCircle2 size={14} aria-hidden="true" />
+                  Owner review required
+                </span>
+                <span>
+                  <ShieldCheck size={14} aria-hidden="true" />
+                  Spend caps &amp; allowlists
+                </span>
+                <span>
+                  <Lock size={14} aria-hidden="true" />
+                  Demo isolated by default
+                </span>
               </div>
             </div>
 
-            {/* Dual showcase: Nera Payout Desk + Lively Freelancer Photography */}
+            {/* Product UI Visual Anchor */}
             <div className="hero-preview-animate hero-stage-plinth">
-              <div className="hero-stage-split">
-                <div className="desk-preview-frame" aria-label="Nera payout desk preview">
-                  <div className="desk-preview-chrome">
-                    <div className="desk-preview-chrome-left">
-                      <span className="mono desk-preview-path">Nera Payout Desk</span>
-                      <span className="pill pill-amber">Sample UI Preview</span>
-                    </div>
-
-                    <div
-                      className="desk-preview-tabs"
-                      role="tablist"
-                      aria-label="Sample corridor preview"
-                    >
-                      {HERO_SAMPLE_PREVIEWS.map((item, idx) => (
-                        <button
-                          key={item.currency}
-                          type="button"
-                          role="tab"
-                          aria-selected={previewIndex === idx}
-                          className={`desk-preview-tab ${previewIndex === idx ? "active" : ""}`}
-                          onClick={() => setPreviewIndex(idx)}
-                        >
-                          {item.currency}
-                        </button>
-                      ))}
-                    </div>
+              <div className="desk-preview-frame" aria-label="Nera payout desk preview">
+                <div className="desk-preview-chrome">
+                  <div className="desk-preview-chrome-left">
+                    <span className="mono desk-preview-path">Nera Payout Desk</span>
+                    <span className="pill pill-amber">Indicative Sample</span>
                   </div>
 
-                  <div ref={previewBodyRef} className="desk-preview-single">
-                    <div className="desk-preview-card-head">
-                      <div>
-                        <span className="desk-preview-kicker">PLANNED CONTRACTOR PAYOUT</span>
-                        <strong className="desk-preview-title">
-                          {activePreview.freelancerName}
-                        </strong>
-                        <span className="desk-preview-sub">{activePreview.freelancerRegion}</span>
-                      </div>
-                      <span className="mono desk-preview-wallet">{activePreview.walletMasked}</span>
-                    </div>
-
-                    <div className="desk-preview-corridor">
-                      <div className="desk-preview-leg">
-                        <span className="desk-preview-leg-label">Send (Celo)</span>
-                        <span className="desk-preview-amount">
-                          {activePreview.amountUsdt} USD₮
-                        </span>
-                      </div>
-                      <span className="desk-preview-arrow" aria-hidden="true">
-                        <ArrowRight size={14} />
-                      </span>
-                      <div className="desk-preview-leg desk-preview-leg-right">
-                        <span className="desk-preview-leg-label">Illustrative receive</span>
-                        <span className="desk-preview-amount">{activePreview.sampleOutput}</span>
-                      </div>
-                    </div>
-
-                    <div className="desk-preview-rate-note">
-                      <span className="mono">{activePreview.sampleRate}</span>
-                      <span>Sample figures only; request live quote in desk</span>
-                    </div>
-
-                    <div className="desk-preview-cap-block">
-                      <div className="desk-preview-cap-top">
-                        <span>Daily spend cap</span>
-                        <span className="mono">
-                          {activePreview.amountUsdt} of {activePreview.dailyCapUsdt} USD₮
-                        </span>
-                      </div>
-                      <div className="desk-preview-meter" aria-hidden="true">
-                        <span style={{ width: `${activePreview.capPercent}%` }} />
-                      </div>
-                    </div>
-
-                    <div className="desk-preview-guards">
-                      <div className="desk-preview-guard">
-                        <span>Allowlisted contracts</span>
-                        <span className="mono">LimitOrderReactor, VaultExecutor</span>
-                      </div>
-                      <div className="desk-preview-guard">
-                        <span>Owner sign-off</span>
-                        <span className="pill pill-mint">Approval required before send</span>
-                      </div>
-                    </div>
-
-                    <div className="desk-preview-actions-row">
-                      <span className="desk-preview-status">Demo Sandbox simulated by default</span>
+                  <div
+                    className="desk-preview-tabs"
+                    role="tablist"
+                    aria-label="Sample corridor preview"
+                  >
+                    {HERO_SAMPLE_PREVIEWS.map((item, idx) => (
                       <button
+                        key={item.currency}
                         type="button"
-                        className="btn btn-primary"
-                        onClick={() => handleOpenSection("desk")}
+                        role="tab"
+                        aria-selected={previewIndex === idx}
+                        className={`desk-preview-tab ${previewIndex === idx ? "active" : ""}`}
+                        onClick={() => setPreviewIndex(idx)}
                       >
-                        Try in desk
-                        <ArrowRight size={15} aria-hidden="true" />
+                        {item.currency}
                       </button>
-                    </div>
+                    ))}
                   </div>
                 </div>
 
-                <figure className="hero-photo-card">
-                  <img
-                    src={freelancerStudioImg}
-                    alt="Remote team and freelancers collaborating with laptops at a wooden table"
-                  />
-                  <figcaption className="hero-photo-caption">
-                    <strong>Paid directly in local stablecoins</strong>
-                    <span>
-                      Skip multi-day wire spreads without giving automated accounts unrestricted
-                      wallet access.
+                <div ref={previewBodyRef} className="desk-preview-single">
+                  <div className="desk-preview-card-head">
+                    <div>
+                      <span className="desk-preview-kicker">PLANNED CONTRACTOR PAYOUT</span>
+                      <strong className="desk-preview-title">
+                        {activePreview.freelancerName}
+                      </strong>
+                      <span className="desk-preview-sub">{activePreview.freelancerRegion}</span>
+                    </div>
+                    <span className="mono desk-preview-wallet">{activePreview.walletMasked}</span>
+                  </div>
+
+                  <div className="desk-preview-corridor">
+                    <div className="desk-preview-leg">
+                      <span className="desk-preview-leg-label">Send (Celo)</span>
+                      <span className="desk-preview-amount">
+                        {activePreview.amountUsdt} USD₮
+                      </span>
+                    </div>
+                    <span className="desk-preview-arrow" aria-hidden="true">
+                      <ArrowRight size={14} />
                     </span>
-                  </figcaption>
-                </figure>
+                    <div className="desk-preview-leg desk-preview-leg-right">
+                      <span className="desk-preview-leg-label">Indicative receive</span>
+                      <span className="desk-preview-amount">{activePreview.sampleOutput}</span>
+                    </div>
+                  </div>
+
+                  <div className="desk-preview-rate-note">
+                    <span className="mono">{activePreview.sampleRate}</span>
+                    <span>Indicative estimate only</span>
+                  </div>
+
+                  <div className="desk-preview-cap-block">
+                    <div className="desk-preview-cap-top">
+                      <span>Planned daily cap (UI draft)</span>
+                      <span className="mono">
+                        {activePreview.amountUsdt} of {activePreview.dailyCapUsdt} USD₮
+                      </span>
+                    </div>
+                    <div className="desk-preview-meter" aria-hidden="true">
+                      <span style={{ width: `${activePreview.capPercent}%` }} />
+                    </div>
+                  </div>
+
+                  <div className="desk-preview-guards">
+                    <div className="desk-preview-guard">
+                      <span>Corridor contracts</span>
+                      <span className="mono">Allowlisted per network</span>
+                    </div>
+                    <div className="desk-preview-guard">
+                      <span>Owner sign-off</span>
+                      <span className="pill pill-mint">Approval required before send</span>
+                    </div>
+                  </div>
+
+                  <div className="desk-preview-actions-row">
+                    <span className="desk-preview-status">
+                      Prototype: previews are indicative; demo approvals do not move funds.
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => handleOpenSection("desk")}
+                    >
+                      Plan a payout
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
