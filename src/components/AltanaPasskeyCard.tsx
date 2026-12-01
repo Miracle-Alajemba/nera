@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { CheckCircle2, KeyRound, Lock, ShieldCheck, Unplug } from "lucide-react";
-import { CELO_MAINNET_CHAIN_ID, EXPECTED_OWNER_PASSKEY_WALLET } from "../../shared/corridors.js";
+import { AlertTriangle, CheckCircle2, KeyRound, Lock, ShieldCheck, Unplug } from "lucide-react";
+import { CELO_MAINNET_CHAIN_ID } from "../../shared/corridors.js";
 import type { NetworkMode, PreparedPayoutSession } from "../../shared/types.js";
 import type { AltanaPasskeyState } from "../lib/altanaPasskey.js";
 
@@ -61,9 +61,11 @@ export function AltanaPasskeyCard({
 
       <div className="kv-list" style={{ marginBottom: 14 }}>
         <div className="kv-row">
-          <span className="kv-key">Expected Celo passkey owner</span>
+          <span className="kv-key">Business passkey wallet</span>
           <span className="kv-val mono" style={{ fontSize: "0.75rem" }}>
-            {EXPECTED_OWNER_PASSKEY_WALLET}
+            {isConnected && passkey.address
+              ? passkey.address
+              : "Not connected (each business uses its own Celo passkey wallet)"}
           </span>
         </div>
         <div className="kv-row">
@@ -73,7 +75,7 @@ export function AltanaPasskeyCard({
               ? `Verified ${passkey.address} on Celo Mainnet (${passkey.chainId ?? CELO_MAINNET_CHAIN_ID})`
               : passkey.status === "connecting"
                 ? "Waiting for WebAuthn passkey prompt..."
-                : "Not connected"}
+                : "Disconnected"}
           </span>
         </div>
         <div className="kv-row">
@@ -83,6 +85,16 @@ export function AltanaPasskeyCard({
             session.
           </span>
         </div>
+      </div>
+
+      <div className="notice-banner" style={{ marginBottom: 14 }}>
+        <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+        <span style={{ fontSize: "0.8rem" }}>
+          <strong>Origin / RP-ID notice:</strong> Recovering a passkey wallet created on Altana’s
+          hosted origin from Nera’s origin is currently failing due to WebAuthn origin/RP-ID
+          binding. See <strong>Setup &amp; Safety</strong> for the full Wallet Setup &amp; Safety
+          guide.
+        </span>
       </div>
 
       {passkey.error && (

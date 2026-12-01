@@ -1,9 +1,17 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+
+vi.mock("@altananetwork/sdk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@altananetwork/sdk")>();
+  return {
+    ...actual,
+    erc8004AgentCount: vi.fn(async () => 0n),
+  };
+});
 import { evaluatePayoutPolicy } from "../shared/policy.js";
 import type {
   ActiveSessionInfo,

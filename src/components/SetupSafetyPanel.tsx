@@ -176,6 +176,82 @@ export function SetupSafetyPanel({
         </div>
       </section>
 
+      <section className="card" aria-labelledby="wallet-setup-guide-heading">
+        <div className="card-header">
+          <div>
+            <h2 id="wallet-setup-guide-heading" className="card-title">
+              Wallet setup &amp; safety guide
+            </h2>
+            <p className="card-desc">
+              Plain-language steps to keep each business’s wallet and agent permissions under
+              owner control.
+            </p>
+          </div>
+          <span className="pill pill-muted">Owner Guide</span>
+        </div>
+
+        <ol
+          style={{
+            margin: "0 0 14px",
+            paddingLeft: 20,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            fontSize: "0.85rem",
+            color: "var(--text-secondary)",
+            lineHeight: 1.5,
+          }}
+        >
+          <li>
+            <strong style={{ color: "var(--text-primary)" }}>
+              Create or connect your business’s own owner-controlled Altana wallet:
+            </strong>{" "}
+            Each business uses its own separate wallet and session. Nera never stores seed phrases
+            or asks you to paste private keys.
+          </li>
+          <li>
+            <strong style={{ color: "var(--text-primary)" }}>
+              Check the network and wallet address:
+            </strong>{" "}
+            Confirm whether you are in Demo Sandbox (simulated), BSC Testnet (97 · rehearsal only),
+            or Celo Mainnet (42220 · live), and verify the connected wallet address matches your
+            business account.
+          </li>
+          <li>
+            <strong style={{ color: "var(--text-primary)" }}>
+              Review Nera’s proposed payout actions, allowed contracts, spending limits, and session
+              expiry:
+            </strong>{" "}
+            Sessions are scoped strictly to USD₮ approval, allowlisted Textile FX settlement
+            contracts, and destination stablecoin transfers within your daily caps and time window.
+          </li>
+          <li>
+            <strong style={{ color: "var(--text-primary)" }}>
+              Give explicit approval before any onchain session grant:
+            </strong>{" "}
+            Nera prepares the scoped session first, and nothing is granted onchain or broadcast
+            until you explicitly review and approve.
+          </li>
+          <li>
+            <strong style={{ color: "var(--text-primary)" }}>
+              Check, expire, or revoke the session anytime:
+            </strong>{" "}
+            Open <strong>Agent Permissions</strong> to inspect your active session status, let a
+            time-bounded session expire automatically, or revoke it immediately onchain.
+          </li>
+        </ol>
+
+        <div className="notice-banner" style={{ marginBottom: 0 }}>
+          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+          <span style={{ fontSize: "0.81rem" }}>
+            <strong>Current passkey limitation:</strong> Nera’s passkey connection to a wallet
+            created on Altana’s hosted origin is currently failing because WebAuthn passkeys are
+            locked to the origin/RP ID where they were created. Wait for a verified Nera-origin
+            passkey flow or use server-configured credentials before attempting live grants.
+          </span>
+        </div>
+      </section>
+
       <section className="card" aria-labelledby="setup-checklist-heading">
         <div className="card-header">
           <div>

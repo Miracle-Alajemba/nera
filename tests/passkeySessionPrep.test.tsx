@@ -57,6 +57,7 @@ describe("Altana passkey owner connection & Nera payout session preparation", ()
     expect(valid.chainId).toBe(CELO_MAINNET_CHAIN_ID);
 
     const wrongAddr = await connectAltanaPasskeyWallet({
+      expectedOwnerAddress: EXPECTED_OWNER_PASSKEY_WALLET,
       recoverFn: async () => ({ address: "0x1111111111111111111111111111111111111111" }),
     });
     expect(wrongAddr.status).toBe("error");
@@ -138,9 +139,10 @@ describe("Altana passkey owner connection & Nera payout session preparation", ()
     expect(badNet.ok).toBe(false);
     if (!badNet.ok) expect(badNet.error).toContain("Network mismatch");
 
-    // Rejects owner address mismatch
+    // Rejects owner address mismatch when expectedOwnerAddress is pinned
     const badOwner = prepareNeraPayoutSession({
       ownerWalletAddress: "0x9999999999999999999999999999999999999999",
+      expectedOwnerAddress: EXPECTED_OWNER_PASSKEY_WALLET,
       chainId: CELO_MAINNET_CHAIN_ID,
       destinationCurrency: "cNGN",
       spendCapUsdt: "150",

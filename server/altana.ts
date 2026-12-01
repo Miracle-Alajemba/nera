@@ -22,7 +22,6 @@ import {
   BSC_TESTNET_CHAIN_ID,
   CELO_MAINNET_CHAIN_ID,
   ERC8004_REGISTRIES,
-  EXPECTED_OWNER_PASSKEY_WALLET,
   MAX_PREPARED_SPEND_CAP_USDT,
   MAX_SESSION_EXPIRY_HOURS,
   getAltanaExplorerWalletUrl,
@@ -538,6 +537,7 @@ function callMatchesTargetAndSig(
  */
 export function prepareNeraPayoutSession(params: {
   ownerWalletAddress: string;
+  expectedOwnerAddress?: string;
   chainId: number;
   destinationCurrency?: CorridorCurrencyCode;
   spendCapUsdt: string;
@@ -548,6 +548,7 @@ export function prepareNeraPayoutSession(params: {
 }): { ok: true; prepared: PreparedPayoutSession } | { ok: false; error: string } {
   const {
     ownerWalletAddress,
+    expectedOwnerAddress,
     chainId,
     destinationCurrency = "cNGN",
     spendCapUsdt,
@@ -579,10 +580,13 @@ export function prepareNeraPayoutSession(params: {
     };
   }
 
-  if (ownerWalletAddress.toLowerCase() !== EXPECTED_OWNER_PASSKEY_WALLET.toLowerCase()) {
+  if (
+    expectedOwnerAddress &&
+    ownerWalletAddress.toLowerCase() !== expectedOwnerAddress.toLowerCase()
+  ) {
     return {
       ok: false,
-      error: `Owner wallet mismatch: expected Celo passkey wallet ${EXPECTED_OWNER_PASSKEY_WALLET}, got ${ownerWalletAddress}.`,
+      error: `Owner wallet mismatch: expected Celo passkey wallet ${expectedOwnerAddress}, got ${ownerWalletAddress}.`,
     };
   }
 
@@ -641,7 +645,7 @@ export function prepareNeraPayoutSession(params: {
     ok: true,
     prepared: {
       status: "prepared_not_granted",
-      ownerWalletAddress: EXPECTED_OWNER_PASSKEY_WALLET,
+      ownerWalletAddress: ownerWalletAddress as `0x${string}`,
       chainId: CELO_MAINNET_CHAIN_ID,
       chainName: corridor.chainName,
       corridorId: corridor.id,
@@ -670,6 +674,7 @@ export function prepareNeraPayoutSession(params: {
 export function verifyAndPersistPasskeySessionGrant(params: {
   mode: NetworkMode;
   destinationCurrency?: CorridorCurrencyCode;
+  expectedOwnerAddress?: `0x${string}`;
   serialized: {
     walletAddress: `0x${string}`;
     publicKey: `0x${string}`;
@@ -688,6 +693,7 @@ export function verifyAndPersistPasskeySessionGrant(params: {
   const {
     mode,
     destinationCurrency = "cNGN",
+    expectedOwnerAddress,
     serialized,
     grantTxHash,
     keyId,
@@ -709,10 +715,20 @@ export function verifyAndPersistPasskeySessionGrant(params: {
     };
   }
 
-  if (serialized.walletAddress.toLowerCase() !== EXPECTED_OWNER_PASSKEY_WALLET.toLowerCase()) {
+  if (!isAddress(serialized.walletAddress)) {
     return {
       ok: false,
-      error: `Owner wallet mismatch: expected ${EXPECTED_OWNER_PASSKEY_WALLET}, got ${serialized.walletAddress}.`,
+      error: "Granted session walletAddress is invalid.",
+    };
+  }
+
+  if (
+    expectedOwnerAddress &&
+    serialized.walletAddress.toLowerCase() !== expectedOwnerAddress.toLowerCase()
+  ) {
+    return {
+      ok: false,
+      error: `Owner wallet mismatch: expected ${expectedOwnerAddress}, got ${serialized.walletAddress}.`,
     };
   }
 
@@ -783,7 +799,7 @@ export function verifyAndPersistPasskeySessionGrant(params: {
 
   const disk = loadState();
   disk.session = {
-    walletAddress: EXPECTED_OWNER_PASSKEY_WALLET,
+    walletAddress: serialized.walletAddress,
     publicKey: serverSigner.publicKey,
     permissions: serialized.permissions as PersistedSessionState["permissions"],
     expiry: serialized.expiry,

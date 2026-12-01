@@ -8,7 +8,6 @@ import {
 import { isAddress } from "viem";
 import {
   CELO_MAINNET_CHAIN_ID,
-  EXPECTED_OWNER_PASSKEY_WALLET,
   parseTokenAmount,
 } from "../../shared/corridors.js";
 import type { NetworkMode, PreparedPayoutSession } from "../../shared/types.js";
@@ -75,7 +74,7 @@ export async function connectAltanaPasskeyWallet(params?: {
   rpId?: string;
   recoverFn?: PasskeyRecoverFn;
 }): Promise<AltanaPasskeyState> {
-  const expected = params?.expectedOwnerAddress ?? EXPECTED_OWNER_PASSKEY_WALLET;
+  const expected = params?.expectedOwnerAddress;
   const chainId = params?.chainId ?? CELO_MAINNET_CHAIN_ID;
   const rpId =
     params?.rpId ?? (typeof window !== "undefined" ? window.location.hostname : undefined);
@@ -114,7 +113,7 @@ export async function connectAltanaPasskeyWallet(params?: {
       };
     }
 
-    if (address.toLowerCase() !== expected.toLowerCase()) {
+    if (expected && address.toLowerCase() !== expected.toLowerCase()) {
       return {
         status: "error",
         address,
@@ -126,7 +125,7 @@ export async function connectAltanaPasskeyWallet(params?: {
 
     return {
       status: "connected",
-      address: expected,
+      address,
       chainId,
       verifiedOwner: true,
       signer,
