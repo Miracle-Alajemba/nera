@@ -521,7 +521,7 @@ app.post("/api/payout/execute", async (req, res) => {
 });
 
 const port = Number(process.env.PORT || 8787);
-if (!process.env.VITEST) {
+if (!process.env.VITEST && !process.env.VERCEL) {
   app.listen(port, () => {
     console.log(`Nera API server listening on http://localhost:${port}`);
   });

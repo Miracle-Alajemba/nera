@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { SerializedSession } from "@altananetwork/sdk";
 import type { PayoutActivityItem } from "../shared/types.js";
@@ -33,10 +34,18 @@ export interface NeraDiskState {
   activities: PayoutActivityItem[];
 }
 
-function getStateFilePath(): string {
-  return process.env.NERA_STATE_FILE
-    ? path.resolve(process.env.NERA_STATE_FILE)
-    : path.resolve(process.cwd(), ".nera-state.json");
+export function isEphemeralServerlessState(): boolean {
+  return Boolean(process.env.VERCEL && !process.env.NERA_STATE_FILE);
+}
+
+export function getStateFilePath(): string {
+  if (process.env.NERA_STATE_FILE) {
+    return path.resolve(process.env.NERA_STATE_FILE);
+  }
+  if (process.env.VERCEL) {
+    return path.join(os.tmpdir(), "nera-state.json");
+  }
+  return path.resolve(process.cwd(), ".nera-state.json");
 }
 
 const DEFAULT_STATE: NeraDiskState = {

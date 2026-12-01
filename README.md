@@ -75,3 +75,11 @@ npm run build
 - **Testnet limitation:** Textile FX has no settlement reactor on Celo Sepolia (`11142220`). Full Textile FX + Altana testnet rehearsals run on **BNB Smart Chain Testnet (`97`)**; Celo mainnet (`42220`) is required for judging.
 - **Mainnet safety gate:** Mainnet execution is blocked unless `ENABLE_MAINNET_EXECUTION=true` AND the owner confirms the exact transaction in the review modal.
 - **No LLM authorization:** Spend caps, contract allowlists, quote expiry, and consent checks are evaluated deterministically in `shared/policy.ts` and enforced onchain by Altana's account contract when a session is granted.
+
+## Vercel Demo Deployment
+
+Nera is configured to deploy the Vite SPA (`dist/`) alongside the Express API (`api/index.ts`) via `vercel.json`:
+
+- `/api/*` requests rewrite to the Express Vercel Function (`/api/index`) before the SPA fallback (`/index.html`).
+- `npm run dev` remains unchanged for local Vite + Express development.
+- **Demo Mode & Ephemeral Ledger Limitation:** On Vercel Serverless Functions, the project directory is read-only, so `server/state.ts` writes Demo ledger activity to `/tmp/nera-state.json` when `NERA_STATE_FILE` is not set. Because `/tmp` is ephemeral across cold starts, redeploys, and scaled instances, Demo ledger history on Vercel is **not durable**. Keep `ENABLE_MAINNET_EXECUTION` unset/`false` for Demo deployments.
