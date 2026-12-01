@@ -20,6 +20,7 @@ import {
   prepareNeraPayoutSession,
   registerOnchainErc8004Identity,
   revokeOnchainSession,
+  verifyAndPersistPasskeySessionGrant,
 } from "./altana.js";
 import { appendActivity, findDuplicateActivity, loadState } from "./state.js";
 import {
@@ -145,6 +146,30 @@ app.post("/api/wallet/prepare-session", (req, res) => {
     spoofedPermissions,
   });
 
+  if (!result.ok) {
+    res.status(400).json(result);
+    return;
+  }
+  res.json(result);
+});
+
+app.post("/api/wallet/persist-passkey-session", (req, res) => {
+  const mode = parseMode(req.body?.mode);
+  const destinationCurrency = parseCurrency(req.body?.destinationCurrency);
+  const serialized = req.body?.serialized;
+  if (!serialized || typeof serialized !== "object") {
+    res.status(400).json({ ok: false, error: "serialized session payload is required." });
+    return;
+  }
+  const result = verifyAndPersistPasskeySessionGrant({
+    mode,
+    destinationCurrency,
+    serialized,
+    grantTxHash: req.body?.grantTxHash,
+    keyId: req.body?.keyId,
+    spendCapUsdt: String(req.body?.spendCapUsdt ?? "0"),
+    spendCapLocal: String(req.body?.spendCapLocal ?? "0"),
+  });
   if (!result.ok) {
     res.status(400).json(result);
     return;

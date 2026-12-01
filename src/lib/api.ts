@@ -87,6 +87,25 @@ export async function preparePayoutSession(params: {
     | { ok: false; error: string };
 }
 
+export async function persistPasskeySessionGrant(params: {
+  mode: NetworkMode;
+  destinationCurrency: CorridorCurrencyCode;
+  serialized: unknown;
+  grantTxHash?: `0x${string}`;
+  keyId?: `0x${string}`;
+  spendCapUsdt: string;
+  spendCapLocal: string;
+}): Promise<{ ok: true; session: ActiveSessionInfo } | { ok: false; error: string }> {
+  const res = await fetch("/api/wallet/persist-passkey-session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  return (await res.json()) as
+    | { ok: true; session: ActiveSessionInfo }
+    | { ok: false; error: string };
+}
+
 export async function grantSession(params: {
   mode: NetworkMode;
   destinationCurrency: CorridorCurrencyCode;

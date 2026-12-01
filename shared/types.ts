@@ -103,6 +103,7 @@ export interface PreparedPayoutSession {
   spendCapLocal: string;
   expiryUnix: number;
   expiryHours: number;
+  sessionAddress?: `0x${string}`;
   sessionPublicKey?: `0x${string}`;
   sessionKeyConfigured: boolean;
   note: string;

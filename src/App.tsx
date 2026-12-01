@@ -33,13 +33,18 @@ import {
   fetchFxPreview,
   fetchStatus,
   grantSession,
+  persistPasskeySessionGrant,
   preparePayoutProposal,
   preparePayoutSession,
   registerAgentIdentity,
   requestFirmFxQuote,
   revokeSession,
 } from "./lib/api.js";
-import { connectAltanaPasskeyWallet, type AltanaPasskeyState } from "./lib/altanaPasskey.js";
+import {
+  connectAltanaPasskeyWallet,
+  grantPreparedPasskeySession,
+  type AltanaPasskeyState,
+} from "./lib/altanaPasskey.js";
 import {
   attachOwnerWalletListeners,
   connectReadOnlyOwnerWallet,
@@ -214,6 +219,7 @@ export function App() {
   });
   const [preparedSession, setPreparedSession] = useState<PreparedPayoutSession | null>(null);
   const [preparingSession, setPreparingSession] = useState(false);
+  const [grantingPasskey, setGrantingPasskey] = useState(false);
   const [prepareSessionError, setPrepareSessionError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -288,6 +294,44 @@ export function App() {
       );
     } finally {
       setPreparingSession(false);
+    }
+  };
+
+  const handleGrantPasskeySession = async () => {
+    if (!preparedSession) return;
+    setGrantingPasskey(true);
+    setPrepareSessionError(null);
+    try {
+      const granted = await grantPreparedPasskeySession({
+        mode,
+        mainnetExecutionEnabled: identity.altana.mainnetExecutionEnabled,
+        passkey: passkeyWallet,
+        prepared: preparedSession,
+      });
+      if (!granted.ok) {
+        setPrepareSessionError(granted.error);
+        return;
+      }
+      const persisted = await persistPasskeySessionGrant({
+        mode,
+        destinationCurrency: draft.destinationCurrency,
+        serialized: granted.serialized,
+        grantTxHash: granted.grantTxHash,
+        keyId: granted.keyId,
+        spendCapUsdt: preparedSession.spendCapUsdt,
+        spendCapLocal: preparedSession.spendCapLocal,
+      });
+      if (!persisted.ok) {
+        setPrepareSessionError(persisted.error);
+      } else {
+        setSession(persisted.session);
+      }
+    } catch (err) {
+      setPrepareSessionError(
+        err instanceof Error ? err.message : "Failed to grant passkey session.",
+      );
+    } finally {
+      setGrantingPasskey(false);
     }
   };
 
@@ -655,13 +699,17 @@ export function App() {
           ) : activeSection === "permissions" ? (
             <div className="col-stack">
               <AltanaPasskeyCard
+                mode={mode}
+                mainnetExecutionEnabled={identity.altana.mainnetExecutionEnabled}
                 passkey={passkeyWallet}
                 prepared={preparedSession}
                 preparing={preparingSession}
                 prepareError={prepareSessionError}
+                grantingPasskey={grantingPasskey}
                 onConnectPasskey={() => void handleConnectPasskey()}
                 onDisconnectPasskey={handleDisconnectPasskey}
                 onPrepareSession={() => void handlePrepareSession()}
+                onGrantPasskeySession={() => void handleGrantPasskeySession()}
               />
               <OwnerWalletCard
                 mode={mode}

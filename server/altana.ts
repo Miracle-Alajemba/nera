@@ -633,7 +633,9 @@ export function prepareNeraPayoutSession(params: {
   const boundedHours = Math.floor(expiryHours);
   const expiryUnix = nowSec + boundedHours * 3600;
   const sessionKey = getSessionPrivateKey();
-  const sessionPublicKey = sessionKey ? signerFromPrivateKey(sessionKey).publicKey : undefined;
+  const sessionSigner = sessionKey ? signerFromPrivateKey(sessionKey) : undefined;
+  const sessionAddress = sessionSigner?.address;
+  const sessionPublicKey = sessionSigner?.publicKey;
 
   return {
     ok: true,
@@ -652,9 +654,170 @@ export function prepareNeraPayoutSession(params: {
       spendCapLocal,
       expiryUnix,
       expiryHours: boundedHours,
+      sessionAddress,
       sessionPublicKey,
       sessionKeyConfigured: Boolean(sessionPublicKey),
       note: "Prepared server-side only (not granted onchain). Generic 1-hour wallet-only sessions are not used; only Nera payout calls and allowlisted contracts are included.",
+    },
+  };
+}
+
+/**
+ * Verifies a browser passkey-signed SerializedSession against the server's
+ * ALTANA_SESSION_PRIVATE_KEY (public/private key match via deserializeSession),
+ * expected owner passkey wallet, and Nera's scoped Celo Mainnet permissions.
+ */
+export function verifyAndPersistPasskeySessionGrant(params: {
+  mode: NetworkMode;
+  destinationCurrency?: CorridorCurrencyCode;
+  serialized: {
+    walletAddress: `0x${string}`;
+    publicKey: `0x${string}`;
+    permissions: {
+      calls?: ReadonlyArray<{ to?: `0x${string}`; signature?: string }>;
+      spend?: ReadonlyArray<{ limit: string; period: "minute" | "hour" | "day" | "week" | "month" | "year"; token?: `0x${string}` }>;
+    };
+    expiry: number;
+  };
+  grantTxHash?: `0x${string}`;
+  keyId?: `0x${string}`;
+  spendCapUsdt: string;
+  spendCapLocal: string;
+  nowSec?: number;
+}): { ok: true; session: ActiveSessionInfo } | { ok: false; error: string } {
+  const {
+    mode,
+    destinationCurrency = "cNGN",
+    serialized,
+    grantTxHash,
+    keyId,
+    spendCapUsdt,
+    spendCapLocal,
+    nowSec = Math.floor(Date.now() / 1000),
+  } = params;
+
+  if (mode !== "celo-mainnet") {
+    return {
+      ok: false,
+      error: "Passkey session persistence is restricted to Celo Mainnet (42220).",
+    };
+  }
+  if (process.env.ENABLE_MAINNET_EXECUTION !== "true") {
+    return {
+      ok: false,
+      error: "Mainnet execution is locked (ENABLE_MAINNET_EXECUTION !== 'true').",
+    };
+  }
+
+  if (serialized.walletAddress.toLowerCase() !== EXPECTED_OWNER_PASSKEY_WALLET.toLowerCase()) {
+    return {
+      ok: false,
+      error: `Owner wallet mismatch: expected ${EXPECTED_OWNER_PASSKEY_WALLET}, got ${serialized.walletAddress}.`,
+    };
+  }
+
+  const sessionKey = getSessionPrivateKey();
+  if (!sessionKey) {
+    return {
+      ok: false,
+      error: "ALTANA_SESSION_PRIVATE_KEY is missing from server .env.",
+    };
+  }
+
+  const serverSigner = signerFromPrivateKey(sessionKey);
+  try {
+    // Cryptographically verifies serialized.publicKey === serverSigner.publicKey
+    deserializeSession(
+      serialized as Parameters<typeof deserializeSession>[0],
+      serverSigner,
+    );
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? `Session public/private key mismatch: ${err.message}`
+          : "Session publicKey does not match server ALTANA_SESSION_PRIVATE_KEY.",
+    };
+  }
+
+  if (
+    !Number.isFinite(serialized.expiry) ||
+    serialized.expiry <= nowSec ||
+    serialized.expiry > nowSec + MAX_SESSION_EXPIRY_HOURS * 3600 + 60
+  ) {
+    return {
+      ok: false,
+      error: "Granted session expiry is expired or exceeds Nera's allowed window.",
+    };
+  }
+
+  const corridor = getCorridorConfig("celo-mainnet", destinationCurrency);
+  const calls = serialized.permissions.calls ?? [];
+  const hasApprove = calls.some((c) =>
+    callMatchesTargetAndSig(c, corridor.sellToken.address, "approve(address,uint256)"),
+  );
+  const hasSettlement = calls.some((c) =>
+    corridor.settlementContracts.some((s) => callMatchesTargetAndSig(c, s)),
+  );
+  const hasTransfer = calls.some((c) =>
+    callMatchesTargetAndSig(c, corridor.buyToken.address, "transfer(address,uint256)"),
+  );
+  const hasUnexpectedCall = calls.some((c) => {
+    if (!c.to) return true;
+    const addr = c.to.toLowerCase();
+    return (
+      addr !== corridor.sellToken.address.toLowerCase() &&
+      addr !== corridor.buyToken.address.toLowerCase() &&
+      !corridor.settlementContracts.some((s) => s.toLowerCase() === addr)
+    );
+  });
+
+  if (!hasApprove || !hasSettlement || !hasTransfer || hasUnexpectedCall) {
+    return {
+      ok: false,
+      error:
+        "Session permissions must be strictly scoped to USD₮.approve, allowlisted Textile settlement, and destination token transfer.",
+    };
+  }
+
+  const disk = loadState();
+  disk.session = {
+    walletAddress: EXPECTED_OWNER_PASSKEY_WALLET,
+    publicKey: serverSigner.publicKey,
+    permissions: serialized.permissions as PersistedSessionState["permissions"],
+    expiry: serialized.expiry,
+    keyId,
+    chainId: CELO_MAINNET_CHAIN_ID,
+    grantTxHash,
+    status: "enforced_onchain",
+    spendCapUsdt,
+    spendCapLocal,
+    buyTokenAddress: corridor.buyToken.address,
+    buySymbol: corridor.buyToken.symbol,
+    allowedContracts: [corridor.settlementContracts[0]],
+  };
+  saveState(disk);
+
+  return {
+    ok: true,
+    session: {
+      status: "enforced_onchain",
+      walletAddress: disk.session.walletAddress,
+      sessionPublicKey: disk.session.publicKey,
+      keyId: disk.session.keyId,
+      chainId: disk.session.chainId,
+      expiryUnix: disk.session.expiry,
+      spendCapUsdt: disk.session.spendCapUsdt,
+      spendCapLocal: disk.session.spendCapLocal,
+      buyTokenAddress: disk.session.buyTokenAddress,
+      buySymbol: disk.session.buySymbol,
+      allowedContracts: disk.session.allowedContracts,
+      grantTxHash: disk.session.grantTxHash,
+      keystoreExplorerUrl: getAltanaExplorerWalletUrl(
+        CELO_MAINNET_CHAIN_ID,
+        disk.session.walletAddress,
+      ),
     },
   };
 }

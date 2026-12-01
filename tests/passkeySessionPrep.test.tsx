@@ -1,4 +1,8 @@
+import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { signerFromPrivateKey } from "@altananetwork/sdk";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -6,10 +10,16 @@ import {
   EXPECTED_OWNER_PASSKEY_WALLET,
   getCorridorConfig,
 } from "../shared/corridors.js";
-import { prepareNeraPayoutSession } from "../server/altana.js";
+import {
+  prepareNeraPayoutSession,
+  verifyAndPersistPasskeySessionGrant,
+} from "../server/altana.js";
 import { app } from "../server/index.js";
 import { AltanaPasskeyCard } from "../src/components/AltanaPasskeyCard.js";
-import { connectAltanaPasskeyWallet } from "../src/lib/altanaPasskey.js";
+import {
+  connectAltanaPasskeyWallet,
+  createPublicKeyOnlySessionSigner,
+} from "../src/lib/altanaPasskey.js";
 
 async function postJsonLocal(
   server: http.Server,
@@ -193,5 +203,116 @@ describe("Altana passkey owner connection & Nera payout session preparation", ()
     expect(html).toContain("Owner Verified (42220)");
     expect(html).toContain("Prepared · Not Granted Onchain");
     expect(html).toContain("Generic 1-hour wallet-only sessions are not used");
+    expect(html).toContain("Authorize &amp; Grant Celo Mainnet Session");
+    expect(html).toContain("Disabled in Demo Sandbox.");
+  });
+
+  it("binds public-key-only browser signer to server ALTANA_SESSION_PRIVATE_KEY and rejects key/scope mismatches", async () => {
+    const tempState = path.join(os.tmpdir(), `nera-passkey-bind-${process.pid}.json`);
+    process.env.NERA_STATE_FILE = tempState;
+    process.env.ENABLE_MAINNET_EXECUTION = "true";
+    const testSessionPriv =
+      "0x1111111111111111111111111111111111111111111111111111111111111111" as const;
+    const otherSessionPriv =
+      "0x2222222222222222222222222222222222222222222222222222222222222222" as const;
+    process.env.ALTANA_SESSION_PRIVATE_KEY = testSessionPriv;
+
+    try {
+      const prep = prepareNeraPayoutSession({
+        ownerWalletAddress: EXPECTED_OWNER_PASSKEY_WALLET,
+        chainId: CELO_MAINNET_CHAIN_ID,
+        destinationCurrency: "cNGN",
+        spendCapUsdt: "150",
+        spendCapLocal: "240000",
+        expiryHours: 24,
+        nowSec: 1_700_000_000,
+      });
+      expect(prep.ok).toBe(true);
+      if (!prep.ok) return;
+
+      expect(prep.prepared.sessionKeyConfigured).toBe(true);
+      expect(prep.prepared.sessionPublicKey).toBe(signerFromPrivateKey(testSessionPriv).publicKey);
+      expect(prep.prepared.sessionAddress).toBe(signerFromPrivateKey(testSessionPriv).address);
+
+      // Browser public-key-only stub carries no private key and refuses signDigest
+      const publicOnly = createPublicKeyOnlySessionSigner({
+        address: prep.prepared.sessionAddress!,
+        publicKey: prep.prepared.sessionPublicKey!,
+      });
+      expect(publicOnly.publicKey).toBe(prep.prepared.sessionPublicKey);
+      await expect(
+        publicOnly.signDigest(
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+        ),
+      ).rejects.toThrow("Public-key-only session signer cannot sign");
+
+      // Mismatched publicKey is rejected by deserializeSession key-binding check
+      const mismatchKeyRes = verifyAndPersistPasskeySessionGrant({
+        mode: "celo-mainnet",
+        destinationCurrency: "cNGN",
+        serialized: {
+          walletAddress: EXPECTED_OWNER_PASSKEY_WALLET,
+          publicKey: signerFromPrivateKey(otherSessionPriv).publicKey,
+          permissions: { calls: prep.prepared.calls, spend: [] },
+          expiry: prep.prepared.expiryUnix,
+        },
+        spendCapUsdt: "150",
+        spendCapLocal: "240000",
+        nowSec: 1_700_000_000,
+      });
+      expect(mismatchKeyRes.ok).toBe(false);
+      if (!mismatchKeyRes.ok) {
+        expect(mismatchKeyRes.error).toContain("Session public/private key mismatch");
+      }
+
+      // Broad/unallowlisted permission scope is rejected even with matching key
+      const broadScopeRes = verifyAndPersistPasskeySessionGrant({
+        mode: "celo-mainnet",
+        destinationCurrency: "cNGN",
+        serialized: {
+          walletAddress: EXPECTED_OWNER_PASSKEY_WALLET,
+          publicKey: prep.prepared.sessionPublicKey!,
+          permissions: {
+            calls: [
+              ...prep.prepared.calls,
+              { to: "0xdead000000000000000000000000000000000000" },
+            ],
+            spend: [],
+          },
+          expiry: prep.prepared.expiryUnix,
+        },
+        spendCapUsdt: "150",
+        spendCapLocal: "240000",
+        nowSec: 1_700_000_000,
+      });
+      expect(broadScopeRes.ok).toBe(false);
+      if (!broadScopeRes.ok) {
+        expect(broadScopeRes.error).toContain("strictly scoped");
+      }
+
+      // Valid key + owner + scope persists cleanly
+      const validRes = verifyAndPersistPasskeySessionGrant({
+        mode: "celo-mainnet",
+        destinationCurrency: "cNGN",
+        serialized: {
+          walletAddress: EXPECTED_OWNER_PASSKEY_WALLET,
+          publicKey: prep.prepared.sessionPublicKey!,
+          permissions: { calls: prep.prepared.calls, spend: [] },
+          expiry: prep.prepared.expiryUnix,
+        },
+        grantTxHash: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        spendCapUsdt: "150",
+        spendCapLocal: "240000",
+        nowSec: 1_700_000_000,
+      });
+      expect(validRes.ok).toBe(true);
+      if (validRes.ok) {
+        expect(validRes.session.status).toBe("enforced_onchain");
+        expect(validRes.session.walletAddress).toBe(EXPECTED_OWNER_PASSKEY_WALLET);
+        expect(validRes.session.sessionPublicKey).toBe(prep.prepared.sessionPublicKey);
+      }
+    } finally {
+      if (fs.existsSync(tempState)) fs.unlinkSync(tempState);
+    }
   });
 });

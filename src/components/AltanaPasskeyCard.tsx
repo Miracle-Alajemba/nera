@@ -1,28 +1,46 @@
-import { CheckCircle2, KeyRound, ShieldCheck, Unplug } from "lucide-react";
+import { useState } from "react";
+import { CheckCircle2, KeyRound, Lock, ShieldCheck, Unplug } from "lucide-react";
 import { CELO_MAINNET_CHAIN_ID, EXPECTED_OWNER_PASSKEY_WALLET } from "../../shared/corridors.js";
-import type { PreparedPayoutSession } from "../../shared/types.js";
+import type { NetworkMode, PreparedPayoutSession } from "../../shared/types.js";
 import type { AltanaPasskeyState } from "../lib/altanaPasskey.js";
 
 interface AltanaPasskeyCardProps {
+  mode?: NetworkMode;
+  mainnetExecutionEnabled?: boolean;
   passkey: AltanaPasskeyState;
   prepared: PreparedPayoutSession | null;
   preparing: boolean;
   prepareError: string | null;
+  grantingPasskey?: boolean;
   onConnectPasskey: () => void;
   onDisconnectPasskey: () => void;
   onPrepareSession: () => void;
+  onGrantPasskeySession?: () => void;
 }
 
 export function AltanaPasskeyCard({
+  mode = "demo",
+  mainnetExecutionEnabled = false,
   passkey,
   prepared,
   preparing,
   prepareError,
+  grantingPasskey = false,
   onConnectPasskey,
   onDisconnectPasskey,
   onPrepareSession,
+  onGrantPasskeySession,
 }: AltanaPasskeyCardProps) {
+  const [ownerReviewedGrant, setOwnerReviewedGrant] = useState(false);
   const isConnected = passkey.status === "connected" && passkey.verifiedOwner;
+  const canGrant =
+    Boolean(onGrantPasskeySession) &&
+    mode === "celo-mainnet" &&
+    mainnetExecutionEnabled &&
+    isConnected &&
+    Boolean(prepared?.sessionKeyConfigured) &&
+    ownerReviewedGrant &&
+    !grantingPasskey;
 
   return (
     <section className="card" aria-labelledby="altana-passkey-heading">
@@ -184,9 +202,58 @@ export function AltanaPasskeyCard({
             </div>
           </div>
 
-          <p style={{ margin: "10px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+          <p style={{ margin: "10px 0 12px", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
             {prepared.note}
           </p>
+
+          <div
+            style={{
+              padding: 12,
+              borderRadius: 10,
+              background: "var(--bg-card)",
+              border: "1px solid var(--border-card)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={ownerReviewedGrant}
+                onChange={(e) => setOwnerReviewedGrant(e.target.checked)}
+              />
+              <span>
+                I have verified the Celo Mainnet passkey wallet ({prepared.ownerWalletAddress}),
+                allowlisted settlement contract, spend caps, and expiry above.
+              </span>
+            </label>
+
+            <div className="btn-row" style={{ alignItems: "center" }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!canGrant}
+                onClick={onGrantPasskeySession}
+              >
+                <Lock size={14} aria-hidden="true" />
+                <span>
+                  {grantingPasskey
+                    ? "Signing Passkey Grant..."
+                    : "Authorize & Grant Celo Mainnet Session"}
+                </span>
+              </button>
+              <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                {mode === "demo"
+                  ? "Disabled in Demo Sandbox."
+                  : !mainnetExecutionEnabled
+                    ? "Disabled until ENABLE_MAINNET_EXECUTION=true on server."
+                    : !prepared.sessionKeyConfigured
+                      ? "Requires ALTANA_SESSION_PRIVATE_KEY on server."
+                      : "Signs via WebAuthn passkey only when you click."}
+              </span>
+            </div>
+          </div>
         </div>
       )}
     </section>

@@ -293,6 +293,7 @@ describe("Hackathon identity and transaction-tag readiness", () => {
 
   it("blocks executeOnchainPayout on celo-mainnet before RPC/signing if attribution or ERC-8004 is missing", async () => {
     process.env.ENABLE_MAINNET_EXECUTION = "true";
+    process.env.CELO_RPC_URL = "http://127.0.0.1:1";
     process.env.ALTANA_SESSION_PRIVATE_KEY =
       "0x0000000000000000000000000000000000000000000000000000000000000001";
     fs.writeFileSync(
