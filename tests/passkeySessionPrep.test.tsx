@@ -70,6 +70,32 @@ describe("Altana passkey owner connection & Nera payout session preparation", ()
     expect(wrongNet.status).toBe("error");
     expect(wrongNet.verifiedOwner).toBe(false);
     expect(wrongNet.error).toContain("Network mismatch");
+
+    // 16-byte UUID userHandle (non-Altana passkey / wrong-origin passkey) returns clear RP ID explanation
+    const badUserHandle = await connectAltanaPasskeyWallet({
+      rpId: "localhost",
+      recoverFn: async (opts) => {
+        expect(opts.rpId).toBe("localhost");
+        throw new Error(
+          "Passkey userHandle is 16 bytes (got 0x11223344556677889900aabbccddeeff), expected 20 (an Ethereum address). This passkey was not created by createPasskeyWallet.",
+        );
+      },
+    });
+    expect(badUserHandle.status).toBe("error");
+    expect(badUserHandle.verifiedOwner).toBe(false);
+    expect(badUserHandle.error).toContain("WebAuthn passkeys are strictly bound to the RP ID/origin");
+    expect(badUserHandle.error).toContain("localhost");
+
+    // Wrong RP ID SecurityError returns clear RP ID mismatch explanation
+    const wrongRp = await connectAltanaPasskeyWallet({
+      rpId: "localhost",
+      recoverFn: async () => {
+        throw new Error("SecurityError: The relying party ID is not a registrable domain suffix.");
+      },
+    });
+    expect(wrongRp.status).toBe("error");
+    expect(wrongRp.verifiedOwner).toBe(false);
+    expect(wrongRp.error).toContain("WebAuthn RP ID mismatch");
   });
 
   it("prepares strictly scoped Celo Mainnet payout sessions and rejects mismatch, expiry, and spoofing", async () => {

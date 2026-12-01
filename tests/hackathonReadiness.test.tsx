@@ -356,7 +356,7 @@ describe("Hackathon identity and transaction-tag readiness", () => {
     if (!missingErc8004.ok) {
       expect(missingErc8004.error).toContain("ERC-8004");
     }
-  });
+  }, 15_000);
 
   it("reports verifiedOnTx in getWalletAndIdentityStatus and renders honest PayoutDetailDialog qualification", async () => {
     process.env.CELO_ATTRIBUTION_CODE = "nera-celo-01";

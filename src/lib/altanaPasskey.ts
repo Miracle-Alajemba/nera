@@ -24,7 +24,31 @@ export interface AltanaPasskeyState {
 
 export type PasskeyRecoverFn = (opts: {
   chainId: number;
+  rpId?: string;
 }) => Promise<{ address: `0x${string}`; signer?: Signer }>;
+
+export function formatPasskeyRecoveryError(err: unknown, rpId?: string): string {
+  const raw =
+    err instanceof Error
+      ? err.message
+      : "Passkey wallet recovery was cancelled or is unavailable in this browser.";
+  const currentHost = rpId ?? (typeof window !== "undefined" ? window.location.hostname : "this origin");
+
+  if (raw.includes("userHandle is") && raw.includes("expected 20")) {
+    return (
+      `Selected passkey on "${currentHost}" is not an Altana createPasskeyWallet credential ` +
+      `(${raw}). WebAuthn passkeys are strictly bound to the RP ID/origin where they were created, ` +
+      `so a passkey created on Altana's hosted demo cannot be recovered from "${currentHost}".`
+    );
+  }
+  if (raw.includes("SecurityError") || raw.toLowerCase().includes("relying party")) {
+    return (
+      `WebAuthn RP ID mismatch on "${currentHost}": browsers only allow passkey recovery for ` +
+      `the current origin's RP ID (${raw}).`
+    );
+  }
+  return raw;
+}
 
 /**
  * Builds a public-key-only Signer stub for browser-side `grantSession` calls.
@@ -48,10 +72,13 @@ export function createPublicKeyOnlySessionSigner(params: {
 export async function connectAltanaPasskeyWallet(params?: {
   expectedOwnerAddress?: `0x${string}`;
   chainId?: number;
+  rpId?: string;
   recoverFn?: PasskeyRecoverFn;
 }): Promise<AltanaPasskeyState> {
   const expected = params?.expectedOwnerAddress ?? EXPECTED_OWNER_PASSKEY_WALLET;
   const chainId = params?.chainId ?? CELO_MAINNET_CHAIN_ID;
+  const rpId =
+    params?.rpId ?? (typeof window !== "undefined" ? window.location.hostname : undefined);
 
   if (chainId !== CELO_MAINNET_CHAIN_ID) {
     return {
@@ -65,18 +92,19 @@ export async function connectAltanaPasskeyWallet(params?: {
   try {
     const recover =
       params?.recoverFn ??
-      (async (opts: { chainId: number }) => {
+      (async (opts: { chainId: number; rpId?: string }) => {
         const client = createClient({
           chains: [CELO],
           defaultChainId: CELO.chainId,
         });
         const recovered = await client.recoverFromPasskey({
           chainId: opts.chainId,
+          ...(opts.rpId ? { rpId: opts.rpId } : {}),
         });
         return { address: recovered.address, signer: recovered.signer };
       });
 
-    const { address, signer } = await recover({ chainId });
+    const { address, signer } = await recover({ chainId, rpId });
     if (!isAddress(address)) {
       return {
         status: "error",
@@ -108,10 +136,7 @@ export async function connectAltanaPasskeyWallet(params?: {
       status: "error",
       chainId,
       verifiedOwner: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "Passkey wallet recovery was cancelled or is unavailable in this browser.",
+      error: formatPasskeyRecoveryError(err, rpId),
     };
   }
 }
