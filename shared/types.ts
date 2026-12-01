@@ -88,6 +88,26 @@ export interface ActiveSessionInfo {
   keystoreExplorerUrl?: string;
 }
 
+export interface PreparedPayoutSession {
+  status: "prepared_not_granted";
+  ownerWalletAddress: `0x${string}`;
+  chainId: number;
+  chainName: string;
+  corridorId: string;
+  sellTokenAddress: `0x${string}`;
+  buyTokenAddress: `0x${string}`;
+  buySymbol: string;
+  allowedContracts: `0x${string}`[];
+  calls: Array<{ to: `0x${string}`; signature?: string }>;
+  spendCapUsdt: string;
+  spendCapLocal: string;
+  expiryUnix: number;
+  expiryHours: number;
+  sessionPublicKey?: `0x${string}`;
+  sessionKeyConfigured: boolean;
+  note: string;
+}
+
 export interface IdentityAttributionStatus {
   erc8004: {
     status: "not_registered" | "registered" | "error";

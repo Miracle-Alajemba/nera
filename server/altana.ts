@@ -22,6 +22,9 @@ import {
   BSC_TESTNET_CHAIN_ID,
   CELO_MAINNET_CHAIN_ID,
   ERC8004_REGISTRIES,
+  EXPECTED_OWNER_PASSKEY_WALLET,
+  MAX_PREPARED_SPEND_CAP_USDT,
+  MAX_SESSION_EXPIRY_HOURS,
   getAltanaExplorerWalletUrl,
   getCorridorConfig,
   getExplorerTxUrl,
@@ -33,6 +36,7 @@ import type {
   CorridorCurrencyCode,
   IdentityAttributionStatus,
   NetworkMode,
+  PreparedPayoutSession,
   QuoteResult,
   SessionPermissionsConfig,
 } from "../shared/types.js";
@@ -525,6 +529,134 @@ function callMatchesTargetAndSig(
     return !call.signature;
   }
   return !call.signature || call.signature === requiredSignature;
+}
+
+/**
+ * Prepares (without granting onchain) a scoped Celo Mainnet Nera payout session
+ * for the owner's passkey wallet. Rejects address/network mismatches, invalid
+ * expiry, out-of-bounds caps, and any client-side permission spoofing.
+ */
+export function prepareNeraPayoutSession(params: {
+  ownerWalletAddress: string;
+  chainId: number;
+  destinationCurrency?: CorridorCurrencyCode;
+  spendCapUsdt: string;
+  spendCapLocal: string;
+  expiryHours: number;
+  spoofedPermissions?: unknown;
+  nowSec?: number;
+}): { ok: true; prepared: PreparedPayoutSession } | { ok: false; error: string } {
+  const {
+    ownerWalletAddress,
+    chainId,
+    destinationCurrency = "cNGN",
+    spendCapUsdt,
+    spendCapLocal,
+    expiryHours,
+    spoofedPermissions,
+    nowSec = Math.floor(Date.now() / 1000),
+  } = params;
+
+  if (spoofedPermissions !== undefined) {
+    return {
+      ok: false,
+      error:
+        "Client-supplied permission overrides are rejected. Nera payout sessions are strictly scoped server-side.",
+    };
+  }
+
+  if (chainId !== CELO_MAINNET_CHAIN_ID) {
+    return {
+      ok: false,
+      error: `Network mismatch: Nera payout sessions target Celo Mainnet (${CELO_MAINNET_CHAIN_ID}), received chain ${chainId}.`,
+    };
+  }
+
+  if (!isAddress(ownerWalletAddress)) {
+    return {
+      ok: false,
+      error: "Connected Altana passkey wallet address is invalid.",
+    };
+  }
+
+  if (ownerWalletAddress.toLowerCase() !== EXPECTED_OWNER_PASSKEY_WALLET.toLowerCase()) {
+    return {
+      ok: false,
+      error: `Owner wallet mismatch: expected Celo passkey wallet ${EXPECTED_OWNER_PASSKEY_WALLET}, got ${ownerWalletAddress}.`,
+    };
+  }
+
+  if (!Number.isFinite(expiryHours) || expiryHours < 1 || expiryHours > MAX_SESSION_EXPIRY_HOURS) {
+    return {
+      ok: false,
+      error: `Session expiry must be between 1 and ${MAX_SESSION_EXPIRY_HOURS} hours.`,
+    };
+  }
+
+  const corridor = getCorridorConfig("celo-mainnet", destinationCurrency);
+  if (!corridor.textileSupported || corridor.settlementContracts.length === 0) {
+    return {
+      ok: false,
+      error: `Corridor ${destinationCurrency} on Celo Mainnet has no allowlisted Textile settlement contract.`,
+    };
+  }
+
+  let usdtCapAtomic: bigint;
+  let localCapAtomic: bigint;
+  try {
+    usdtCapAtomic = parseTokenAmount(spendCapUsdt, corridor.sellToken.decimals);
+    localCapAtomic = parseTokenAmount(spendCapLocal, corridor.buyToken.decimals);
+    const maxUsdtAtomic = parseTokenAmount(
+      String(MAX_PREPARED_SPEND_CAP_USDT),
+      corridor.sellToken.decimals,
+    );
+    if (usdtCapAtomic <= 0n || localCapAtomic <= 0n) {
+      throw new Error("Spend caps must be greater than 0.");
+    }
+    if (usdtCapAtomic > maxUsdtAtomic) {
+      throw new Error(`Daily USD₮ spend cap cannot exceed ${MAX_PREPARED_SPEND_CAP_USDT} USD₮.`);
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Invalid spend cap value.",
+    };
+  }
+
+  const allowlistedContract = corridor.settlementContracts[0];
+  const calls: Array<{ to: `0x${string}`; signature?: string }> = [
+    { to: corridor.sellToken.address, signature: "approve(address,uint256)" },
+    { to: allowlistedContract },
+    { to: corridor.buyToken.address, signature: "transfer(address,uint256)" },
+  ];
+
+  const boundedHours = Math.floor(expiryHours);
+  const expiryUnix = nowSec + boundedHours * 3600;
+  const sessionKey = getSessionPrivateKey();
+  const sessionPublicKey = sessionKey ? signerFromPrivateKey(sessionKey).publicKey : undefined;
+
+  return {
+    ok: true,
+    prepared: {
+      status: "prepared_not_granted",
+      ownerWalletAddress: EXPECTED_OWNER_PASSKEY_WALLET,
+      chainId: CELO_MAINNET_CHAIN_ID,
+      chainName: corridor.chainName,
+      corridorId: corridor.id,
+      sellTokenAddress: corridor.sellToken.address,
+      buyTokenAddress: corridor.buyToken.address,
+      buySymbol: corridor.buyToken.symbol,
+      allowedContracts: [allowlistedContract],
+      calls,
+      spendCapUsdt,
+      spendCapLocal,
+      expiryUnix,
+      expiryHours: boundedHours,
+      sessionPublicKey,
+      sessionKeyConfigured: Boolean(sessionPublicKey),
+      note: "Prepared server-side only (not granted onchain). Generic 1-hour wallet-only sessions are not used; only Nera payout calls and allowlisted contracts are included.",
+    },
+  };
 }
 
 /**

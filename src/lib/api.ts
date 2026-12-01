@@ -7,6 +7,7 @@ import type {
   NetworkMode,
   PayoutActivityItem,
   PayoutDraft,
+  PreparedPayoutSession,
   QuoteResult,
   SessionPermissionsConfig,
 } from "../../shared/types.js";
@@ -66,6 +67,24 @@ export async function requestFirmFxQuote(params: {
     };
   }
   return { ok: true, corridor: data.corridor, quote: data.quote };
+}
+
+export async function preparePayoutSession(params: {
+  ownerWalletAddress: `0x${string}`;
+  chainId: number;
+  destinationCurrency: CorridorCurrencyCode;
+  spendCapUsdt: string;
+  spendCapLocal: string;
+  expiryHours: number;
+}): Promise<{ ok: true; prepared: PreparedPayoutSession } | { ok: false; error: string }> {
+  const res = await fetch("/api/wallet/prepare-session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  return (await res.json()) as
+    | { ok: true; prepared: PreparedPayoutSession }
+    | { ok: false; error: string };
 }
 
 export async function grantSession(params: {

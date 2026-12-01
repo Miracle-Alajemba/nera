@@ -3,6 +3,10 @@ import type { CorridorConfig, CorridorCurrencyCode, NetworkMode } from "./types.
 export const CELO_MAINNET_CHAIN_ID = 42220;
 export const CELO_SEPOLIA_CHAIN_ID = 11142220;
 export const BSC_TESTNET_CHAIN_ID = 97;
+export const EXPECTED_OWNER_PASSKEY_WALLET =
+  "0x214028084498361C6Bb495891da86C80088F6c50" as `0x${string}`;
+export const MAX_SESSION_EXPIRY_HOURS = 168;
+export const MAX_PREPARED_SPEND_CAP_USDT = 10_000;
 
 export const ERC8004_REGISTRIES: Record<number, `0x${string}`> = {
   [CELO_MAINNET_CHAIN_ID]: "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",

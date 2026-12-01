@@ -17,6 +17,7 @@ import {
   executeOnchainPayout,
   getWalletAndIdentityStatus,
   grantOnchainSession,
+  prepareNeraPayoutSession,
   registerOnchainErc8004Identity,
   revokeOnchainSession,
 } from "./altana.js";
@@ -122,6 +123,33 @@ app.post("/api/fx/quote", async (req, res) => {
     return;
   }
   res.json({ ok: true, corridor, quote: firm.quote });
+});
+
+app.post("/api/wallet/prepare-session", (req, res) => {
+  const destinationCurrency = parseCurrency(req.body?.destinationCurrency);
+  const ownerWalletAddress = String(req.body?.ownerWalletAddress ?? "");
+  const chainId = Number(req.body?.chainId);
+  const spendCapUsdt = String(req.body?.spendCapUsdt ?? "0");
+  const spendCapLocal = String(req.body?.spendCapLocal ?? "0");
+  const expiryHours = Number(req.body?.expiryHours ?? 0);
+  const spoofedPermissions =
+    req.body?.permissions ?? req.body?.calls ?? req.body?.allowedContracts;
+
+  const result = prepareNeraPayoutSession({
+    ownerWalletAddress,
+    chainId,
+    destinationCurrency,
+    spendCapUsdt,
+    spendCapLocal,
+    expiryHours,
+    spoofedPermissions,
+  });
+
+  if (!result.ok) {
+    res.status(400).json(result);
+    return;
+  }
+  res.json(result);
 });
 
 app.post("/api/wallet/grant-session", async (req, res) => {

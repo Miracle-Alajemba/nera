@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { isAddress } from "viem";
-import { getCorridorConfig } from "../shared/corridors.js";
+import { CELO_MAINNET_CHAIN_ID, getCorridorConfig } from "../shared/corridors.js";
 import type { PayoutProposal } from "../shared/payoutAssistant.js";
 import { evaluatePayoutPolicy } from "../shared/policy.js";
 import type {
@@ -10,10 +10,12 @@ import type {
   NetworkMode,
   PayoutActivityItem,
   PayoutDraft,
+  PreparedPayoutSession,
   QuoteResult,
   SessionPermissionsConfig,
 } from "../shared/types.js";
 import { ActivityList } from "./components/ActivityList.js";
+import { AltanaPasskeyCard } from "./components/AltanaPasskeyCard.js";
 import { DeskSummaryCard } from "./components/DeskSummaryCard.js";
 import { IdentityPanel } from "./components/IdentityPanel.js";
 import { KpiStrip } from "./components/KpiStrip.js";
@@ -32,10 +34,12 @@ import {
   fetchStatus,
   grantSession,
   preparePayoutProposal,
+  preparePayoutSession,
   registerAgentIdentity,
   requestFirmFxQuote,
   revokeSession,
 } from "./lib/api.js";
+import { connectAltanaPasskeyWallet, type AltanaPasskeyState } from "./lib/altanaPasskey.js";
 import {
   attachOwnerWalletListeners,
   connectReadOnlyOwnerWallet,
@@ -204,6 +208,13 @@ export function App() {
   const [proposalApplied, setProposalApplied] = useState(false);
 
   const [ownerWallet, setOwnerWallet] = useState<OwnerWalletState>({ status: "disconnected" });
+  const [passkeyWallet, setPasskeyWallet] = useState<AltanaPasskeyState>({
+    status: "disconnected",
+    verifiedOwner: false,
+  });
+  const [preparedSession, setPreparedSession] = useState<PreparedPayoutSession | null>(null);
+  const [preparingSession, setPreparingSession] = useState(false);
+  const [prepareSessionError, setPrepareSessionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (ownerWallet.status !== "connected") return;
@@ -234,6 +245,50 @@ export function App() {
 
   const handleDisconnectWallet = () => {
     setOwnerWallet({ status: "disconnected" });
+  };
+
+  const handleConnectPasskey = async () => {
+    setPasskeyWallet({ status: "connecting", verifiedOwner: false });
+    setPrepareSessionError(null);
+    const next = await connectAltanaPasskeyWallet();
+    setPasskeyWallet(next);
+  };
+
+  const handleDisconnectPasskey = () => {
+    setPasskeyWallet({ status: "disconnected", verifiedOwner: false });
+    setPreparedSession(null);
+    setPrepareSessionError(null);
+  };
+
+  const handlePrepareSession = async () => {
+    if (passkeyWallet.status !== "connected" || !passkeyWallet.address) {
+      setPrepareSessionError("Connect and verify your Altana passkey wallet first.");
+      return;
+    }
+    setPreparingSession(true);
+    setPrepareSessionError(null);
+    try {
+      const res = await preparePayoutSession({
+        ownerWalletAddress: passkeyWallet.address,
+        chainId: CELO_MAINNET_CHAIN_ID,
+        destinationCurrency: draft.destinationCurrency,
+        spendCapUsdt: permissions.spendCapUsdt,
+        spendCapLocal: permissions.spendCapLocal,
+        expiryHours: permissions.expiryHours,
+      });
+      if (!res.ok) {
+        setPrepareSessionError(res.error);
+        setPreparedSession(null);
+      } else {
+        setPreparedSession(res.prepared);
+      }
+    } catch (err) {
+      setPrepareSessionError(
+        err instanceof Error ? err.message : "Failed to prepare Nera payout session.",
+      );
+    } finally {
+      setPreparingSession(false);
+    }
   };
 
   // Sync allowed settlement contracts when switching between demo/celo-mainnet and bsc-testnet
@@ -599,6 +654,15 @@ export function App() {
             <ActivityList activities={activities} />
           ) : activeSection === "permissions" ? (
             <div className="col-stack">
+              <AltanaPasskeyCard
+                passkey={passkeyWallet}
+                prepared={preparedSession}
+                preparing={preparingSession}
+                prepareError={prepareSessionError}
+                onConnectPasskey={() => void handleConnectPasskey()}
+                onDisconnectPasskey={handleDisconnectPasskey}
+                onPrepareSession={() => void handlePrepareSession()}
+              />
               <OwnerWalletCard
                 mode={mode}
                 wallet={ownerWallet}
