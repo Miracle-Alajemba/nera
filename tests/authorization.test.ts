@@ -7,7 +7,8 @@ import { getCorridorConfig, parseTokenAmount } from "../shared/corridors.js";
 import type { PayoutDraft, QuoteResult, SessionPermissionsConfig } from "../shared/types.js";
 import { deriveAuthorizedSessionPermissions } from "../server/altana.js";
 import { app } from "../server/index.js";
-import { saveState, type PersistedSessionState } from "../server/state.js";
+import { saveState, saveTenantSession, type PersistedSessionState } from "../server/state.js";
+import { signInTestOwner } from "./helpers/authTestHelper.js";
 
 const STATE_FILE = path.join(os.tmpdir(), `nera-auth-test-${process.pid}.json`);
 
@@ -94,7 +95,12 @@ function makePersistedSession(
   };
 }
 
-async function postExecute(body: Record<string, unknown>): Promise<{
+async function postExecute(
+  body: Record<string, unknown>,
+  options?: {
+    seedSession?: PersistedSessionState | null;
+  },
+): Promise<{
   status: number;
   json: Record<string, unknown>;
 }> {
@@ -106,9 +112,23 @@ async function postExecute(body: Record<string, unknown>): Promise<{
     throw new Error("Failed to bind ephemeral server");
   }
   try {
+    const isDemo = body.mode === "demo";
+    let headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (!isDemo) {
+      const auth = await signInTestOwner(server);
+      headers = auth.headers;
+      if (options?.seedSession !== undefined) {
+        await saveTenantSession(auth.ownerAddress, options.seedSession);
+      } else {
+        const disk = (await import("../server/state.js")).loadState();
+        if (disk.session) {
+          await saveTenantSession(auth.ownerAddress, disk.session);
+        }
+      }
+    }
     const res = await fetch(`http://127.0.0.1:${address.port}/api/payout/execute`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(body),
     });
     const json = (await res.json()) as Record<string, unknown>;

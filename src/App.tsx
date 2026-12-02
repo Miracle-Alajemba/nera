@@ -30,15 +30,19 @@ import { Sidebar, type NavSection } from "./components/Sidebar.js";
 import { TopBar } from "./components/TopBar.js";
 import {
   executePayout,
+  fetchAuthSession,
   fetchFxPreview,
   fetchStatus,
   grantSession,
+  logoutOwnerSession,
   persistPasskeySessionGrant,
   preparePayoutProposal,
   preparePayoutSession,
   registerAgentIdentity,
+  requestAuthChallenge,
   requestFirmFxQuote,
   revokeSession,
+  verifyAuthSignature,
 } from "./lib/api.js";
 import {
   connectAltanaPasskeyWallet,
@@ -213,6 +217,9 @@ export function App() {
   const [proposalApplied, setProposalApplied] = useState(false);
 
   const [ownerWallet, setOwnerWallet] = useState<OwnerWalletState>({ status: "disconnected" });
+  const [authenticatedOwnerAddress, setAuthenticatedOwnerAddress] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [passkeyWallet, setPasskeyWallet] = useState<AltanaPasskeyState>({
     status: "disconnected",
     verifiedOwner: false,
@@ -251,6 +258,60 @@ export function App() {
 
   const handleDisconnectWallet = () => {
     setOwnerWallet({ status: "disconnected" });
+  };
+
+  useEffect(() => {
+    void fetchAuthSession().then((auth) => {
+      setAuthenticatedOwnerAddress(auth.authenticated ? auth.ownerAddress : null);
+    });
+  }, []);
+
+  const handleSignInOwner = async () => {
+    const provider = getInjectedProvider();
+    if (!provider || ownerWallet.status !== "connected" || !ownerWallet.address) {
+      setAuthError("Connect an EIP-1193 owner wallet before signing in.");
+      return;
+    }
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const challenge = await requestAuthChallenge(ownerWallet.address);
+      if (!challenge.ok) {
+        setAuthError(challenge.error);
+        return;
+      }
+      const signature = (await provider.request({
+        method: "personal_sign",
+        params: [challenge.message, ownerWallet.address],
+      })) as string;
+      const verified = await verifyAuthSignature({
+        ownerAddress: challenge.ownerAddress,
+        nonce: challenge.nonce,
+        signature,
+      });
+      if (!verified.ok) {
+        setAuthError(verified.error);
+        return;
+      }
+      setAuthenticatedOwnerAddress(verified.ownerAddress);
+      await refreshStatus();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Owner sign-in failed.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOutOwner = async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await logoutOwnerSession();
+      setAuthenticatedOwnerAddress(null);
+      await refreshStatus();
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const handleConnectPasskey = async () => {
@@ -715,8 +776,13 @@ export function App() {
                 mode={mode}
                 wallet={ownerWallet}
                 altanaWalletAddress={identity.altana.walletAddress}
+                authenticatedOwnerAddress={authenticatedOwnerAddress}
+                authBusy={authBusy}
+                authError={authError}
                 onConnect={() => void handleConnectWallet()}
                 onDisconnect={handleDisconnectWallet}
+                onSignIn={() => void handleSignInOwner()}
+                onSignOut={() => void handleSignOutOwner()}
               />
               <PermissionsPanel
                 mode={mode}

@@ -45,7 +45,17 @@ import type {
   QuoteResult,
   SessionPermissionsConfig,
 } from "../shared/types.js";
-import { loadState, saveState, type PersistedSessionState } from "./state.js";
+import {
+  getTenantIdentity,
+  getTenantSession,
+  listTenantActivities,
+  loadState,
+  saveState,
+  saveTenantIdentity,
+  saveTenantSession,
+  type PersistedIdentityState,
+  type PersistedSessionState,
+} from "./state.js";
 import { getTextileApiKeyForChain, submitTextileSwapHash } from "./textile.js";
 
 export const LOOPS_ASSIGNED_ATTRIBUTION_CODE = "celo_d9e3c2fd94e6";
@@ -228,13 +238,59 @@ function getSessionPrivateKey(): Hex | null {
   return envKey;
 }
 
-export async function getWalletAndIdentityStatus(mode: NetworkMode): Promise<{
+async function readScopedSession(ownerAddress?: string): Promise<PersistedSessionState | null> {
+  if (ownerAddress) {
+    return getTenantSession(ownerAddress);
+  }
+  return loadState().session;
+}
+
+async function writeScopedSession(
+  ownerAddress: string | undefined,
+  session: PersistedSessionState | null,
+): Promise<void> {
+  if (ownerAddress) {
+    await saveTenantSession(ownerAddress, session);
+    return;
+  }
+  const disk = loadState();
+  disk.session = session;
+  saveState(disk);
+}
+
+async function readScopedIdentity(ownerAddress?: string): Promise<PersistedIdentityState | null> {
+  if (ownerAddress) {
+    return getTenantIdentity(ownerAddress);
+  }
+  return loadState().identity;
+}
+
+async function writeScopedIdentity(
+  ownerAddress: string | undefined,
+  identity: PersistedIdentityState | null,
+): Promise<void> {
+  if (ownerAddress) {
+    await saveTenantIdentity(ownerAddress, identity);
+    return;
+  }
+  const disk = loadState();
+  disk.identity = identity;
+  saveState(disk);
+}
+
+export async function getWalletAndIdentityStatus(
+  mode: NetworkMode,
+  ownerAddress?: string,
+): Promise<{
   session: ActiveSessionInfo;
   identity: IdentityAttributionStatus;
 }> {
   const network = getNetworkConfigForMode(mode);
   const corridor = getCorridorConfig(mode, "cNGN");
-  const disk = loadState();
+  const [scopedSession, scopedIdentity] = await Promise.all([
+    readScopedSession(ownerAddress),
+    readScopedIdentity(ownerAddress),
+  ]);
   const adminSigner = getAdminSigner();
   const attr = getAttributionConfig();
 
@@ -271,27 +327,27 @@ export async function getWalletAndIdentityStatus(mode: NetworkMode): Promise<{
   };
 
   if (
-    disk.session &&
-    disk.session.chainId === network.chainId &&
-    (!walletAddress || disk.session.walletAddress.toLowerCase() === walletAddress.toLowerCase())
+    scopedSession &&
+    scopedSession.chainId === network.chainId &&
+    (!walletAddress || scopedSession.walletAddress.toLowerCase() === walletAddress.toLowerCase())
   ) {
     const nowSec = Math.floor(Date.now() / 1000);
-    const isExpired = disk.session.status === "enforced_onchain" && disk.session.expiry <= nowSec;
+    const isExpired = scopedSession.status === "enforced_onchain" && scopedSession.expiry <= nowSec;
     sessionInfo = {
-      status: isExpired ? "expired" : disk.session.status,
-      walletAddress: disk.session.walletAddress,
-      sessionPublicKey: disk.session.publicKey,
-      keyId: disk.session.keyId,
-      chainId: disk.session.chainId,
-      expiryUnix: disk.session.expiry,
-      spendCapUsdt: disk.session.spendCapUsdt,
-      spendCapLocal: disk.session.spendCapLocal,
-      buyTokenAddress: disk.session.buyTokenAddress,
-      buySymbol: disk.session.buySymbol,
-      allowedContracts: disk.session.allowedContracts,
-      grantTxHash: disk.session.grantTxHash,
-      revokeTxHash: disk.session.revokeTxHash,
-      keystoreExplorerUrl: getAltanaExplorerWalletUrl(network.chainId, disk.session.walletAddress),
+      status: isExpired ? "expired" : scopedSession.status,
+      walletAddress: scopedSession.walletAddress,
+      sessionPublicKey: scopedSession.publicKey,
+      keyId: scopedSession.keyId,
+      chainId: scopedSession.chainId,
+      expiryUnix: scopedSession.expiry,
+      spendCapUsdt: scopedSession.spendCapUsdt,
+      spendCapLocal: scopedSession.spendCapLocal,
+      buyTokenAddress: scopedSession.buyTokenAddress,
+      buySymbol: scopedSession.buySymbol,
+      allowedContracts: scopedSession.allowedContracts,
+      grantTxHash: scopedSession.grantTxHash,
+      revokeTxHash: scopedSession.revokeTxHash,
+      keystoreExplorerUrl: getAltanaExplorerWalletUrl(network.chainId, scopedSession.walletAddress),
     };
   }
 
@@ -304,14 +360,14 @@ export async function getWalletAndIdentityStatus(mode: NetworkMode): Promise<{
     chainId: network.chainId,
   };
 
-  if (disk.identity && disk.identity.chainId === network.chainId) {
+  if (scopedIdentity && scopedIdentity.chainId === network.chainId) {
     erc8004Status = {
       status: "registered",
       registryAddress,
       chainId: network.chainId,
-      agentId: disk.identity.agentId,
-      txHash: disk.identity.txHash,
-      agentPageUrl: agentPageUrl(network.chainId, BigInt(disk.identity.agentId)),
+      agentId: scopedIdentity.agentId,
+      txHash: scopedIdentity.txHash,
+      agentPageUrl: agentPageUrl(network.chainId, BigInt(scopedIdentity.agentId)),
     };
   } else if (walletAddress) {
     try {
@@ -328,7 +384,10 @@ export async function getWalletAndIdentityStatus(mode: NetworkMode): Promise<{
     }
   }
 
-  const verifiedMainnetTx = disk.activities.find(
+  const scopedActivities = ownerAddress
+    ? await listTenantActivities(ownerAddress)
+    : loadState().activities;
+  const verifiedMainnetTx = scopedActivities.find(
     (a) =>
       a.mode === "mainnet" &&
       a.status === "confirmed" &&
@@ -368,8 +427,9 @@ export async function grantOnchainSession(params: {
   mode: NetworkMode;
   destinationCurrency?: CorridorCurrencyCode;
   permissions: SessionPermissionsConfig;
+  ownerAddress?: string;
 }): Promise<{ ok: true; session: ActiveSessionInfo } | { ok: false; error: string }> {
-  const { mode, destinationCurrency = "cNGN", permissions } = params;
+  const { mode, destinationCurrency = "cNGN", permissions, ownerAddress } = params;
   if (mode === "demo") {
     return {
       ok: false,
@@ -470,8 +530,7 @@ export async function grantOnchainSession(params: {
     });
 
     const serialized = serializeSession(granted);
-    const disk = loadState();
-    disk.session = {
+    await writeScopedSession(ownerAddress, {
       walletAddress: serialized.walletAddress,
       publicKey: serialized.publicKey,
       permissions: serialized.permissions,
@@ -485,8 +544,7 @@ export async function grantOnchainSession(params: {
       buyTokenAddress: corridor.buyToken.address,
       buySymbol: corridor.buyToken.symbol,
       allowedContracts,
-    };
-    saveState(disk);
+    });
 
     return {
       ok: true,
@@ -514,9 +572,10 @@ export async function grantOnchainSession(params: {
   }
 }
 
-export async function revokeOnchainSession(mode: NetworkMode): Promise<
-  { ok: true; txHash?: `0x${string}` } | { ok: false; error: string }
-> {
+export async function revokeOnchainSession(
+  mode: NetworkMode,
+  ownerAddress?: string,
+): Promise<{ ok: true; txHash?: `0x${string}` } | { ok: false; error: string }> {
   if (mode === "demo") {
     return { ok: false, error: "Demo mode has no onchain session to revoke." };
   }
@@ -525,11 +584,11 @@ export async function revokeOnchainSession(mode: NetworkMode): Promise<
     return { ok: false, error: "ALTANA_ADMIN_PRIVATE_KEY is not configured in .env." };
   }
   const network = getNetworkConfigForMode(mode);
-  const disk = loadState();
-  if (!disk.session || disk.session.chainId !== network.chainId) {
+  const existingSession = await readScopedSession(ownerAddress);
+  if (!existingSession || existingSession.chainId !== network.chainId) {
     return { ok: false, error: "No onchain session recorded for this network." };
   }
-  if (disk.session.status === "revoked") {
+  if (existingSession.status === "revoked") {
     return { ok: false, error: "Session is already revoked." };
   }
 
@@ -540,12 +599,14 @@ export async function revokeOnchainSession(mode: NetworkMode): Promise<
     const result = await client.revokeSession({
       wallet,
       signer: adminSigner,
-      session: disk.session.publicKey,
+      session: existingSession.publicKey,
       chainId: network.chainId,
     });
-    disk.session.status = "revoked";
-    disk.session.revokeTxHash = result.transactionHash;
-    saveState(disk);
+    await writeScopedSession(ownerAddress, {
+      ...existingSession,
+      status: "revoked",
+      revokeTxHash: result.transactionHash,
+    });
     return { ok: true, txHash: result.transactionHash };
   } catch (err) {
     return {
@@ -560,8 +621,9 @@ export async function registerOnchainErc8004Identity(params: {
   name: string;
   description: string;
   endpoint: string;
+  ownerAddress?: string;
 }): Promise<{ ok: true; agentId: string; txHash: `0x${string}` } | { ok: false; error: string }> {
-  const { mode, name, description, endpoint } = params;
+  const { mode, name, description, endpoint, ownerAddress } = params;
   if (mode === "demo") {
     return { ok: false, error: "Switch to BSC Testnet or Celo Mainnet to register ERC-8004 identity." };
   }
@@ -607,14 +669,12 @@ export async function registerOnchainErc8004Identity(params: {
     );
 
     const txHash = minted.transactionHash ?? ("0x" as `0x${string}`);
-    const disk = loadState();
-    disk.identity = {
+    await writeScopedIdentity(ownerAddress, {
       chainId: network.chainId,
       agentId: minted.agentId.toString(),
       txHash,
       registeredAt: new Date().toISOString(),
-    };
-    saveState(disk);
+    });
 
     await getErc8004Agent(network, minted.agentId).catch(() => undefined);
 
@@ -800,7 +860,8 @@ export function verifyAndPersistPasskeySessionGrant(params: {
   spendCapUsdt: string;
   spendCapLocal: string;
   nowSec?: number;
-}): { ok: true; session: ActiveSessionInfo } | { ok: false; error: string } {
+  persistToDisk?: boolean;
+}): { ok: true; session: ActiveSessionInfo; persisted?: PersistedSessionState } | { ok: false; error: string } {
   const {
     mode,
     destinationCurrency = "cNGN",
@@ -908,8 +969,7 @@ export function verifyAndPersistPasskeySessionGrant(params: {
     };
   }
 
-  const disk = loadState();
-  disk.session = {
+  const persistedSession: PersistedSessionState = {
     walletAddress: serialized.walletAddress,
     publicKey: serverSigner.publicKey,
     permissions: serialized.permissions as PersistedSessionState["permissions"],
@@ -924,29 +984,51 @@ export function verifyAndPersistPasskeySessionGrant(params: {
     buySymbol: corridor.buyToken.symbol,
     allowedContracts: [corridor.settlementContracts[0]],
   };
-  saveState(disk);
+
+  if (params.persistToDisk !== false) {
+    const disk = loadState();
+    disk.session = persistedSession;
+    saveState(disk);
+  }
 
   return {
     ok: true,
+    persisted: persistedSession,
     session: {
       status: "enforced_onchain",
-      walletAddress: disk.session.walletAddress,
-      sessionPublicKey: disk.session.publicKey,
-      keyId: disk.session.keyId,
-      chainId: disk.session.chainId,
-      expiryUnix: disk.session.expiry,
-      spendCapUsdt: disk.session.spendCapUsdt,
-      spendCapLocal: disk.session.spendCapLocal,
-      buyTokenAddress: disk.session.buyTokenAddress,
-      buySymbol: disk.session.buySymbol,
-      allowedContracts: disk.session.allowedContracts,
-      grantTxHash: disk.session.grantTxHash,
+      walletAddress: persistedSession.walletAddress,
+      sessionPublicKey: persistedSession.publicKey,
+      keyId: persistedSession.keyId,
+      chainId: persistedSession.chainId,
+      expiryUnix: persistedSession.expiry,
+      spendCapUsdt: persistedSession.spendCapUsdt,
+      spendCapLocal: persistedSession.spendCapLocal,
+      buyTokenAddress: persistedSession.buyTokenAddress,
+      buySymbol: persistedSession.buySymbol,
+      allowedContracts: persistedSession.allowedContracts,
+      grantTxHash: persistedSession.grantTxHash,
       keystoreExplorerUrl: getAltanaExplorerWalletUrl(
         CELO_MAINNET_CHAIN_ID,
-        disk.session.walletAddress,
+        persistedSession.walletAddress,
       ),
     },
   };
+}
+
+export async function verifyAndPersistTenantPasskeySessionGrant(
+  params: Parameters<typeof verifyAndPersistPasskeySessionGrant>[0] & { ownerAddress: string },
+): Promise<{ ok: true; session: ActiveSessionInfo } | { ok: false; error: string }> {
+  const verified = verifyAndPersistPasskeySessionGrant({
+    ...params,
+    persistToDisk: false,
+  });
+  if (!verified.ok) {
+    return verified;
+  }
+  if (verified.persisted) {
+    await writeScopedSession(params.ownerAddress, verified.persisted);
+  }
+  return { ok: true, session: verified.session };
 }
 
 /**
@@ -1063,6 +1145,7 @@ export async function executeOnchainPayout(params: {
   corridor: CorridorConfig;
   quote: QuoteResult;
   recipientWallet: `0x${string}`;
+  ownerAddress?: string;
 }): Promise<
   | {
       ok: true;
@@ -1082,7 +1165,7 @@ export async function executeOnchainPayout(params: {
     }
   | { ok: false; error: string }
 > {
-  const { mode, corridor, quote, recipientWallet } = params;
+  const { mode, corridor, quote, recipientWallet, ownerAddress } = params;
   if (mode === "demo") {
     return { ok: false, error: "Demo mode cannot broadcast onchain transactions." };
   }
@@ -1102,13 +1185,13 @@ export async function executeOnchainPayout(params: {
     return { ok: false, error: "Firm quote expired before execution. Request a fresh quote." };
   }
 
-  const disk = loadState();
+  const scopedSession = await readScopedSession(ownerAddress);
   const sessionKey = getSessionPrivateKey();
-  const auth = deriveAuthorizedSessionPermissions({ session: disk.session, corridor });
+  const auth = deriveAuthorizedSessionPermissions({ session: scopedSession, corridor });
   if (!auth.ok) {
     return { ok: false, error: auth.error };
   }
-  const activeSession = disk.session!;
+  const activeSession = scopedSession!;
   if (!sessionKey) {
     return { ok: false, error: "ALTANA_SESSION_PRIVATE_KEY is missing from .env." };
   }
@@ -1122,7 +1205,8 @@ export async function executeOnchainPayout(params: {
           "Hackathon readiness check failed: CELO_ATTRIBUTION_CODE must be configured on the server before any Celo Mainnet payout (it cannot be added after execution).",
       };
     }
-    let hasErc8004 = disk.identity?.chainId === CELO_MAINNET_CHAIN_ID;
+    const scopedIdentity = await readScopedIdentity(ownerAddress);
+    let hasErc8004 = scopedIdentity?.chainId === CELO_MAINNET_CHAIN_ID;
     if (!hasErc8004) {
       try {
         hasErc8004 = (await erc8004AgentCount(CELO, activeSession.walletAddress)) > 0n;
@@ -1200,6 +1284,7 @@ export async function executeOnchainPayout(params: {
           chainId: corridor.chainId,
           rfqId: quote.rfqId,
           txHash: result.transactionHash,
+          ownerAddress,
         });
       }
       return {
@@ -1225,6 +1310,7 @@ export async function executeOnchainPayout(params: {
         chainId: corridor.chainId,
         rfqId: quote.rfqId,
         txHash: result.transactionHash,
+        ownerAddress,
       });
     }
 

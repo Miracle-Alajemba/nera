@@ -1,6 +1,11 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import cors from "cors";
 import express from "express";
+
+if (!process.env.VITEST) {
+  dotenv.config();
+  dotenv.config({ path: ".env.local", override: false });
+}
 import { getCorridorConfig, formatTokenAmount } from "../shared/corridors.js";
 import { parsePayoutInstruction } from "../shared/payoutAssistant.js";
 import { evaluatePayoutPolicy } from "../shared/policy.js";
@@ -20,20 +25,56 @@ import {
   prepareNeraPayoutSession,
   registerOnchainErc8004Identity,
   revokeOnchainSession,
-  verifyAndPersistPasskeySessionGrant,
+  verifyAndPersistTenantPasskeySessionGrant,
 } from "./altana.js";
-import { appendActivity, findDuplicateActivity, loadState } from "./state.js";
+import {
+  attachOwnerAuth,
+  clearSessionCookie,
+  issueAuthChallenge,
+  requireCsrf,
+  requireOwnerAuth,
+  revokeOwnerSessionFromRequest,
+  setSessionCookie,
+  verifyOwnerSignatureAndCreateSession,
+  type AuthenticatedRequest,
+} from "./auth.js";
+import { hasDurableDatabase } from "./db.js";
+import {
+  acquirePayoutLock,
+  appendTenantActivity,
+  DEMO_SANDBOX_OWNER,
+  findTenantDuplicateActivity,
+  getTenantSession,
+  listTenantActivities,
+  releasePayoutLock,
+} from "./state.js";
 import {
   fetchTextilePreview,
   requestTextileFirmQuote,
-  resolveAndValidateServerFirmQuote,
+  resolveAndValidateTenantFirmQuote,
 } from "./textile.js";
 
 const app = express();
-app.use(cors({ origin: [/^http:\/\/localhost:\d+$/, /^http:\/\/127\.0\.0\.1:\d+$/] }));
+app.use(
+  cors({
+    origin: [/^http:\/\/localhost:\d+$/, /^http:\/\/127\.0\.0\.1:\d+$/],
+    credentials: true,
+  }),
+);
 app.use(express.json({ limit: "256kb" }));
+app.use(attachOwnerAuth);
 
-const inFlightPayoutKeys = new Set<string>();
+function requireDurableStorageForLiveMode(mode: NetworkMode, res: express.Response): boolean {
+  if (process.env.VERCEL && mode !== "demo" && !hasDurableDatabase()) {
+    res.status(503).json({
+      ok: false,
+      code: "durable_db_required",
+      error: "Durable Postgres storage (DATABASE_URL) is required on Vercel for live operations.",
+    });
+    return false;
+  }
+  return true;
+}
 
 function parseMode(raw: unknown): NetworkMode {
   if (raw === "bsc-testnet" || raw === "celo-mainnet") return raw;
@@ -58,18 +99,97 @@ app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
     defaultMode: parseMode(process.env.NERA_NETWORK_MODE),
+    durableDatabaseConfigured: hasDurableDatabase(),
     timestamp: new Date().toISOString(),
   });
 });
 
-app.get("/api/status", async (req, res) => {
+app.get("/api/auth/session", (req: AuthenticatedRequest, res) => {
+  if (!req.ownerAuth) {
+    res.json({
+      authenticated: false,
+      ownerAddress: null,
+      csrfToken: null,
+      expiresAtMs: null,
+    });
+    return;
+  }
+  res.json({
+    authenticated: true,
+    ownerAddress: req.ownerAuth.ownerAddress,
+    csrfToken: req.ownerAuth.csrfToken,
+    expiresAtMs: req.ownerAuth.expiresAtMs,
+  });
+});
+
+app.post("/api/auth/challenge", async (req, res) => {
+  const ownerAddress = String(req.body?.ownerAddress ?? "").trim();
+  try {
+    const challenge = await issueAuthChallenge({
+      ownerAddress,
+      host: req.headers.host,
+    });
+    res.json({ ok: true, ...challenge });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to issue authentication challenge.",
+    });
+  }
+});
+
+app.post("/api/auth/verify", async (req, res) => {
+  const ownerAddress = String(req.body?.ownerAddress ?? "").trim();
+  const nonce = String(req.body?.nonce ?? "").trim();
+  const signature = String(req.body?.signature ?? "").trim();
+  try {
+    const session = await verifyOwnerSignatureAndCreateSession({
+      ownerAddress,
+      nonce,
+      signature,
+    });
+    setSessionCookie(req, res, session);
+    res.json({
+      ok: true,
+      authenticated: true,
+      ownerAddress: session.ownerAddress,
+      csrfToken: session.csrfToken,
+      expiresAtMs: session.expiresAtMs,
+    });
+  } catch (err) {
+    res.status(401).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Owner signature verification failed.",
+    });
+  }
+});
+
+app.post("/api/auth/logout", requireOwnerAuth, requireCsrf, async (req, res) => {
+  await revokeOwnerSessionFromRequest(req);
+  clearSessionCookie(req, res);
+  res.json({ ok: true, authenticated: false });
+});
+
+app.get("/api/status", async (req: AuthenticatedRequest, res) => {
   const mode = parseMode(req.query.mode ?? process.env.NERA_NETWORK_MODE);
-  const status = await getWalletAndIdentityStatus(mode);
-  const disk = loadState();
+  if (mode !== "demo" && !req.ownerAuth) {
+    res.status(401).json({
+      ok: false,
+      code: "OWNER_AUTH_REQUIRED",
+      error: "Owner authentication is required to inspect live business wallet, session, and payout state.",
+    });
+    return;
+  }
+  const ownerScope = req.ownerAuth?.ownerAddress ?? DEMO_SANDBOX_OWNER;
+  const [status, activities] = await Promise.all([
+    getWalletAndIdentityStatus(mode, ownerScope),
+    listTenantActivities(ownerScope),
+  ]);
   res.json({
     mode,
+    ownerAddress: req.ownerAuth?.ownerAddress ?? null,
     ...status,
-    activities: disk.activities,
+    activities,
   });
 });
 
@@ -84,7 +204,7 @@ app.post("/api/fx/preview", async (req, res) => {
   res.json({ corridor, quote });
 });
 
-app.post("/api/fx/quote", async (req, res) => {
+app.post("/api/fx/quote", requireOwnerAuth, requireCsrf, async (req: AuthenticatedRequest, res) => {
   const mode = parseMode(req.body?.mode);
   if (mode === "demo") {
     res.status(400).json({
@@ -92,6 +212,9 @@ app.post("/api/fx/quote", async (req, res) => {
       code: "demo_mode",
       message: "Switch to BSC Testnet or Celo Mainnet to lock a firm Textile FX quote.",
     });
+    return;
+  }
+  if (!requireDurableStorageForLiveMode(mode, res)) {
     return;
   }
   if (mode === "celo-mainnet" && process.env.ENABLE_MAINNET_EXECUTION !== "true") {
@@ -103,10 +226,11 @@ app.post("/api/fx/quote", async (req, res) => {
     return;
   }
 
+  const ownerAddress = req.ownerAuth!.ownerAddress;
   const currency = parseCurrency(req.body?.destinationCurrency);
   const amountUsdt = String(req.body?.amountUsdt ?? "0");
   const corridor = getCorridorConfig(mode, currency);
-  const status = await getWalletAndIdentityStatus(mode);
+  const status = await getWalletAndIdentityStatus(mode, ownerAddress);
   const taker = status.session.walletAddress;
 
   if (!taker) {
@@ -118,7 +242,7 @@ app.post("/api/fx/quote", async (req, res) => {
     return;
   }
 
-  const firm = await requestTextileFirmQuote({ corridor, amountUsdt, taker });
+  const firm = await requestTextileFirmQuote({ corridor, amountUsdt, taker, ownerAddress });
   if (!firm.ok) {
     res.status(firm.code === "missing_api_key" ? 412 : 400).json(firm);
     return;
@@ -126,7 +250,7 @@ app.post("/api/fx/quote", async (req, res) => {
   res.json({ ok: true, corridor, quote: firm.quote });
 });
 
-app.post("/api/wallet/prepare-session", (req, res) => {
+app.post("/api/wallet/prepare-session", requireOwnerAuth, requireCsrf, (req: AuthenticatedRequest, res) => {
   const destinationCurrency = parseCurrency(req.body?.destinationCurrency);
   const ownerWalletAddress = String(req.body?.ownerWalletAddress ?? "");
   const chainId = Number(req.body?.chainId);
@@ -153,15 +277,18 @@ app.post("/api/wallet/prepare-session", (req, res) => {
   res.json(result);
 });
 
-app.post("/api/wallet/persist-passkey-session", (req, res) => {
+app.post("/api/wallet/persist-passkey-session", requireOwnerAuth, requireCsrf, async (req: AuthenticatedRequest, res) => {
   const mode = parseMode(req.body?.mode);
+  if (!requireDurableStorageForLiveMode(mode, res)) {
+    return;
+  }
   const destinationCurrency = parseCurrency(req.body?.destinationCurrency);
   const serialized = req.body?.serialized;
   if (!serialized || typeof serialized !== "object") {
     res.status(400).json({ ok: false, error: "serialized session payload is required." });
     return;
   }
-  const result = verifyAndPersistPasskeySessionGrant({
+  const result = await verifyAndPersistTenantPasskeySessionGrant({
     mode,
     destinationCurrency,
     serialized,
@@ -169,6 +296,7 @@ app.post("/api/wallet/persist-passkey-session", (req, res) => {
     keyId: req.body?.keyId,
     spendCapUsdt: String(req.body?.spendCapUsdt ?? "0"),
     spendCapLocal: String(req.body?.spendCapLocal ?? "0"),
+    ownerAddress: req.ownerAuth!.ownerAddress,
   });
   if (!result.ok) {
     res.status(400).json(result);
@@ -177,15 +305,23 @@ app.post("/api/wallet/persist-passkey-session", (req, res) => {
   res.json(result);
 });
 
-app.post("/api/wallet/grant-session", async (req, res) => {
+app.post("/api/wallet/grant-session", requireOwnerAuth, requireCsrf, async (req: AuthenticatedRequest, res) => {
   const mode = parseMode(req.body?.mode);
+  if (!requireDurableStorageForLiveMode(mode, res)) {
+    return;
+  }
   const destinationCurrency = parseCurrency(req.body?.destinationCurrency);
   const permissions = req.body?.permissions as SessionPermissionsConfig | undefined;
   if (!permissions) {
     res.status(400).json({ ok: false, error: "permissions payload is required." });
     return;
   }
-  const result = await grantOnchainSession({ mode, destinationCurrency, permissions });
+  const result = await grantOnchainSession({
+    mode,
+    destinationCurrency,
+    permissions,
+    ownerAddress: req.ownerAuth!.ownerAddress,
+  });
   if (!result.ok) {
     res.status(400).json(result);
     return;
@@ -193,9 +329,12 @@ app.post("/api/wallet/grant-session", async (req, res) => {
   res.json(result);
 });
 
-app.post("/api/wallet/revoke-session", async (req, res) => {
+app.post("/api/wallet/revoke-session", requireOwnerAuth, requireCsrf, async (req: AuthenticatedRequest, res) => {
   const mode = parseMode(req.body?.mode);
-  const result = await revokeOnchainSession(mode);
+  if (!requireDurableStorageForLiveMode(mode, res)) {
+    return;
+  }
+  const result = await revokeOnchainSession(mode, req.ownerAuth!.ownerAddress);
   if (!result.ok) {
     res.status(400).json(result);
     return;
@@ -203,15 +342,24 @@ app.post("/api/wallet/revoke-session", async (req, res) => {
   res.json(result);
 });
 
-app.post("/api/identity/register", async (req, res) => {
+app.post("/api/identity/register", requireOwnerAuth, requireCsrf, async (req: AuthenticatedRequest, res) => {
   const mode = parseMode(req.body?.mode);
+  if (!requireDurableStorageForLiveMode(mode, res)) {
+    return;
+  }
   const name = String(req.body?.name || "Nera Payout Agent");
   const description = String(
     req.body?.description ||
       "Non-custodial small-business cross-border freelancer payout agent on Celo using Textile FX and Altana session keys.",
   );
   const endpoint = String(req.body?.endpoint || "");
-  const result = await registerOnchainErc8004Identity({ mode, name, description, endpoint });
+  const result = await registerOnchainErc8004Identity({
+    mode,
+    name,
+    description,
+    endpoint,
+    ownerAddress: req.ownerAuth!.ownerAddress,
+  });
   if (!result.ok) {
     res.status(400).json(result);
     return;
@@ -244,8 +392,26 @@ app.post("/api/payout/assist", (req, res) => {
   res.json({ ok: true, proposal });
 });
 
-app.post("/api/payout/execute", async (req, res) => {
+app.post("/api/payout/execute", async (req: AuthenticatedRequest, res) => {
   const mode = parseMode(req.body?.mode);
+  if (mode !== "demo" || req.ownerAuth) {
+    let passedAuthAndCsrf = true;
+    await requireOwnerAuth(req, res, (err) => {
+      if (err) passedAuthAndCsrf = false;
+    });
+    if (res.headersSent || !passedAuthAndCsrf || !req.ownerAuth) {
+      return;
+    }
+    requireCsrf(req, res, () => undefined);
+    if (res.headersSent) {
+      return;
+    }
+  }
+  if (!requireDurableStorageForLiveMode(mode, res)) {
+    return;
+  }
+
+  const ownerScope = req.ownerAuth?.ownerAddress ?? DEMO_SANDBOX_OWNER;
   const draft = req.body?.draft as PayoutDraft | undefined;
   const quote = req.body?.quote as QuoteResult | null | undefined;
   const clientPermissions = req.body?.permissions as SessionPermissionsConfig | undefined;
@@ -278,15 +444,8 @@ app.post("/api/payout/execute", async (req, res) => {
     inFlightLockKeys.push(`draft:${draft.id}`);
   }
 
-  if (inFlightLockKeys.some((k) => inFlightPayoutKeys.has(k))) {
-    res.status(409).json({
-      ok: false,
-      error: "This payout is already being processed. Wait for completion instead of retrying.",
-    });
-    return;
-  }
-
-  const duplicate = findDuplicateActivity({
+  const duplicate = await findTenantDuplicateActivity({
+    ownerAddress: ownerScope,
     idempotencyKey,
     rfqId: quote?.rfqId,
     draftId: draft.id,
@@ -300,11 +459,36 @@ app.post("/api/payout/execute", async (req, res) => {
     return;
   }
 
-  for (const k of inFlightLockKeys) inFlightPayoutKeys.add(k);
+  const lockAcquired = await acquirePayoutLock(ownerScope, inFlightLockKeys);
+  if (!lockAcquired) {
+    res.status(409).json({
+      ok: false,
+      error: "This payout is already being processed. Wait for completion instead of retrying.",
+    });
+    return;
+  }
+
   try {
+    const duplicateAfterLock = await findTenantDuplicateActivity({
+      ownerAddress: ownerScope,
+      idempotencyKey,
+      rfqId: quote?.rfqId,
+      draftId: draft.id,
+    });
+    if (duplicateAfterLock) {
+      res.status(409).json({
+        ok: false,
+        error: `Duplicate payout prevented: already recorded with status "${duplicateAfterLock.status}" (${duplicateAfterLock.id}).`,
+        item: duplicateAfterLock,
+      });
+      return;
+    }
+
     const corridor = getCorridorConfig(mode, draft.destinationCurrency);
-    const walletStatus = await getWalletAndIdentityStatus(mode);
-    const disk = loadState();
+    const [walletStatus, scopedSession] = await Promise.all([
+      getWalletAndIdentityStatus(mode, ownerScope),
+      getTenantSession(ownerScope),
+    ]);
 
     // Never trust browser-supplied permission booleans, caps, or allowlists on live networks.
     // Derive every execution permission strictly from the server's persisted Altana session grant.
@@ -312,7 +496,7 @@ app.post("/api/payout/execute", async (req, res) => {
       mode === "demo"
         ? null
         : deriveAuthorizedSessionPermissions({
-            session: disk.session,
+            session: scopedSession,
             corridor,
           });
 
@@ -322,8 +506,9 @@ app.post("/api/payout/execute", async (req, res) => {
     const serverFirmQuote =
       mode === "demo"
         ? null
-        : resolveAndValidateServerFirmQuote({
+        : await resolveAndValidateTenantFirmQuote({
             rfqId: quote?.rfqId,
+            ownerAddress: ownerScope,
             corridor,
             amountUsdt: draft.amountUsdt,
             taker: walletStatus.session.walletAddress,
@@ -415,8 +600,8 @@ app.post("/api/payout/execute", async (req, res) => {
         ...activityMetadata,
         createdAt: new Date().toISOString(),
       };
-      const nextState = appendActivity(simulatedItem);
-      res.json({ ok: true, simulated: true, item: simulatedItem, activities: nextState.activities });
+      const activities = await appendTenantActivity(ownerScope, simulatedItem);
+      res.json({ ok: true, simulated: true, item: simulatedItem, activities });
       return;
     }
 
@@ -430,6 +615,7 @@ app.post("/api/payout/execute", async (req, res) => {
       corridor,
       quote: effectiveQuote,
       recipientWallet: draft.recipientWallet as `0x${string}`,
+      ownerAddress: ownerScope,
     });
 
     if (!execution.ok) {
@@ -452,7 +638,7 @@ app.post("/api/payout/execute", async (req, res) => {
         errorMessage: execution.error,
         createdAt: new Date().toISOString(),
       };
-      appendActivity(failedItem);
+      await appendTenantActivity(ownerScope, failedItem);
       res.status(400).json({ ok: false, error: execution.error, item: failedItem });
       return;
     }
@@ -479,13 +665,13 @@ app.post("/api/payout/execute", async (req, res) => {
         ...activityMetadata,
         createdAt: new Date().toISOString(),
       };
-      const nextState = appendActivity(pendingItem);
+      const activities = await appendTenantActivity(ownerScope, pendingItem);
       res.status(202).json({
         ok: true,
         simulated: false,
         pending: true,
         item: pendingItem,
-        activities: nextState.activities,
+        activities,
       });
       return;
     }
@@ -513,10 +699,10 @@ app.post("/api/payout/execute", async (req, res) => {
       ...activityMetadata,
       createdAt: new Date().toISOString(),
     };
-    const nextState = appendActivity(confirmedItem);
-    res.json({ ok: true, simulated: false, item: confirmedItem, activities: nextState.activities });
+    const activities = await appendTenantActivity(ownerScope, confirmedItem);
+    res.json({ ok: true, simulated: false, item: confirmedItem, activities });
   } finally {
-    for (const k of inFlightLockKeys) inFlightPayoutKeys.delete(k);
+    await releasePayoutLock(ownerScope, inFlightLockKeys);
   }
 });
 

@@ -16,28 +16,11 @@ import {
 } from "../server/altana.js";
 import { app } from "../server/index.js";
 import { AltanaPasskeyCard } from "../src/components/AltanaPasskeyCard.js";
+import { signInTestOwner } from "./helpers/authTestHelper.js";
 import {
   connectAltanaPasskeyWallet,
   createPublicKeyOnlySessionSigner,
 } from "../src/lib/altanaPasskey.js";
-
-async function postJsonLocal(
-  server: http.Server,
-  routePath: string,
-  body: unknown,
-): Promise<{ status: number; json: Record<string, unknown> }> {
-  const addr = server.address();
-  if (!addr || typeof addr === "string") {
-    throw new Error("Test HTTP server did not bind.");
-  }
-  const res = await fetch(`http://127.0.0.1:${addr.port}${routePath}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = (await res.json()) as Record<string, unknown>;
-  return { status: res.status, json };
-}
 
 describe("Altana passkey owner connection & Nera payout session preparation", () => {
   const prevEnv = { ...process.env };
@@ -179,18 +162,26 @@ describe("Altana passkey owner connection & Nera payout session preparation", ()
     const server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
-      const spoofRes = await postJsonLocal(server, "/api/wallet/prepare-session", {
-        ownerWalletAddress: EXPECTED_OWNER_PASSKEY_WALLET,
-        chainId: CELO_MAINNET_CHAIN_ID,
-        destinationCurrency: "cNGN",
-        spendCapUsdt: "150",
-        spendCapLocal: "240000",
-        expiryHours: 24,
-        permissions: { calls: [{ to: "0xdead000000000000000000000000000000000000" }] },
+      const auth = await signInTestOwner(server);
+      const addr = server.address();
+      if (!addr || typeof addr === "string") throw new Error("Server not bound");
+      const rawSpoofRes = await fetch(`http://127.0.0.1:${addr.port}/api/wallet/prepare-session`, {
+        method: "POST",
+        headers: auth.headers,
+        body: JSON.stringify({
+          ownerWalletAddress: EXPECTED_OWNER_PASSKEY_WALLET,
+          chainId: CELO_MAINNET_CHAIN_ID,
+          destinationCurrency: "cNGN",
+          spendCapUsdt: "150",
+          spendCapLocal: "240000",
+          expiryHours: 24,
+          permissions: { calls: [{ to: "0xdead000000000000000000000000000000000000" }] },
+        }),
       });
-      expect(spoofRes.status).toBe(400);
-      expect(spoofRes.json.ok).toBe(false);
-      expect(String(spoofRes.json.error)).toContain("Client-supplied permission overrides are rejected");
+      const spoofJson = (await rawSpoofRes.json()) as Record<string, unknown>;
+      expect(rawSpoofRes.status).toBe(400);
+      expect(spoofJson.ok).toBe(false);
+      expect(String(spoofJson.error)).toContain("Client-supplied permission overrides are rejected");
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((err) => (err ? reject(err) : resolve())),

@@ -11,21 +11,35 @@ interface OwnerWalletCardProps {
   mode: NetworkMode;
   wallet: OwnerWalletState;
   altanaWalletAddress?: `0x${string}`;
+  authenticatedOwnerAddress?: string | null;
+  authBusy?: boolean;
+  authError?: string | null;
   onConnect: () => void;
   onDisconnect: () => void;
+  onSignIn?: () => void;
+  onSignOut?: () => void;
 }
 
 export function OwnerWalletCard({
   mode,
   wallet,
   altanaWalletAddress,
+  authenticatedOwnerAddress,
+  authBusy = false,
+  authError,
   onConnect,
   onDisconnect,
+  onSignIn,
+  onSignOut,
 }: OwnerWalletCardProps) {
   const isConnected = wallet.status === "connected" && Boolean(wallet.address);
   const isConnecting = wallet.status === "connecting";
   const expected = getExpectedChainForMode(mode);
   const chainMatches = isChainSupportedForMode(wallet.chainId, mode);
+  const isSignedIn =
+    Boolean(authenticatedOwnerAddress) &&
+    Boolean(wallet.address) &&
+    authenticatedOwnerAddress?.toLowerCase() === wallet.address?.toLowerCase();
 
   return (
     <section className="card" aria-labelledby="owner-wallet-heading">
@@ -70,6 +84,16 @@ export function OwnerWalletCard({
                 : "Not configured (separate)"}
             </span>
           </div>
+          <div className="kv-row">
+            <span className="kv-key">API owner session</span>
+            <span className="kv-val">
+              {isSignedIn
+                ? "Verified (HTTP-only cookie + CSRF)"
+                : authenticatedOwnerAddress
+                  ? `Signed in as ${authenticatedOwnerAddress.slice(0, 8)}...`
+                  : "Not signed in (Demo Sandbox only)"}
+            </span>
+          </div>
         </div>
       ) : (
         <p style={{ margin: "0 0 12px", fontSize: "0.83rem", color: "var(--text-secondary)", lineHeight: 1.5 }}>
@@ -108,6 +132,7 @@ export function OwnerWalletCard({
       </div>
 
       {wallet.error && <div className="error-box" style={{ marginBottom: 12 }}>{wallet.error}</div>}
+      {authError && <div className="error-box" style={{ marginBottom: 12 }}>{authError}</div>}
 
       <div className="btn-row">
         {!isConnected ? (
@@ -121,10 +146,32 @@ export function OwnerWalletCard({
             <span>{isConnecting ? "Connecting..." : "Connect Wallet"}</span>
           </button>
         ) : (
-          <button type="button" className="btn btn-secondary" onClick={onDisconnect}>
-            <Unplug size={15} aria-hidden="true" />
-            <span>Disconnect</span>
-          </button>
+          <>
+            {onSignIn && !isSignedIn && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={authBusy}
+                onClick={onSignIn}
+              >
+                <span>{authBusy ? "Signing in..." : "Sign in as Owner"}</span>
+              </button>
+            )}
+            {onSignOut && authenticatedOwnerAddress && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={authBusy}
+                onClick={onSignOut}
+              >
+                <span>Sign out</span>
+              </button>
+            )}
+            <button type="button" className="btn btn-secondary" onClick={onDisconnect}>
+              <Unplug size={15} aria-hidden="true" />
+              <span>Disconnect</span>
+            </button>
+          </>
         )}
       </div>
     </section>

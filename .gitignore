@@ -5,3 +5,5 @@ dist
 .nera-state.json
 *.log
 .DS_Store
+    
+.neon

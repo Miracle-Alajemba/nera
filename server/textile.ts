@@ -2,6 +2,12 @@ import https from "node:https";
 import { isAddress } from "viem";
 import { formatTokenAmount, parseTokenAmount } from "../shared/corridors.js";
 import type { CorridorConfig, QuoteResult } from "../shared/types.js";
+import {
+  DEMO_SANDBOX_OWNER,
+  getTenantFirmQuote,
+  normalizeOwnerKey,
+  saveTenantFirmQuote,
+} from "./state.js";
 
 const TEXTILE_API_BASE = "https://api.textilecredit.com/v2";
 const claimTokensByRfqId = new Map<string, string>();
@@ -26,17 +32,12 @@ export function clearStoredFirmQuotesForTests(): void {
   firmQuotesByRfqId.clear();
 }
 
-export function resolveAndValidateServerFirmQuote(params: {
+function validateFirmQuoteInputs(params: {
   rfqId?: string;
   corridor: CorridorConfig;
-  amountUsdt: string;
   taker?: `0x${string}`;
-  nowMs?: number;
-}):
-  | { ok: true; quote: QuoteResult }
-  | { ok: false; message: string } {
-  const { rfqId, corridor, amountUsdt, taker, nowMs = Date.now() } = params;
-
+}): { ok: true; rfqId: string; taker: `0x${string}` } | { ok: false; message: string } {
+  const { rfqId, corridor, taker } = params;
   if (!corridor.textileSupported) {
     return {
       ok: false,
@@ -55,12 +56,24 @@ export function resolveAndValidateServerFirmQuote(params: {
       message: "A locked Textile FX firm quote (rfqId) is required before live payout execution. Indicative previews cannot be executed.",
     };
   }
+  return { ok: true, rfqId, taker };
+}
 
-  const record = firmQuotesByRfqId.get(rfqId);
+function validateFirmQuoteRecord(params: {
+  rfqId: string;
+  record: StoredFirmQuoteRecord | null | undefined;
+  corridor: CorridorConfig;
+  amountUsdt: string;
+  taker: `0x${string}`;
+  nowMs: number;
+}):
+  | { ok: true; quote: QuoteResult }
+  | { ok: false; message: string } {
+  const { rfqId, record, corridor, amountUsdt, taker, nowMs } = params;
   if (!record) {
     return {
       ok: false,
-      message: `Firm quote "${rfqId}" was not issued by this server or has already been cleared. Request a fresh firm quote.`,
+      message: `Firm quote "${rfqId}" was not issued for this business or has already been cleared. Request a fresh firm quote.`,
     };
   }
   if (record.quote.mode !== "firm_quote") {
@@ -126,6 +139,56 @@ export function resolveAndValidateServerFirmQuote(params: {
   }
 
   return { ok: true, quote: record.quote };
+}
+
+export function resolveAndValidateServerFirmQuote(params: {
+  rfqId?: string;
+  corridor: CorridorConfig;
+  amountUsdt: string;
+  taker?: `0x${string}`;
+  nowMs?: number;
+}):
+  | { ok: true; quote: QuoteResult }
+  | { ok: false; message: string } {
+  const inputCheck = validateFirmQuoteInputs(params);
+  if (!inputCheck.ok) {
+    return inputCheck;
+  }
+  const record = firmQuotesByRfqId.get(inputCheck.rfqId);
+  return validateFirmQuoteRecord({
+    rfqId: inputCheck.rfqId,
+    record,
+    corridor: params.corridor,
+    amountUsdt: params.amountUsdt,
+    taker: inputCheck.taker,
+    nowMs: params.nowMs ?? Date.now(),
+  });
+}
+
+export async function resolveAndValidateTenantFirmQuote(params: {
+  rfqId?: string;
+  ownerAddress: string;
+  corridor: CorridorConfig;
+  amountUsdt: string;
+  taker?: `0x${string}`;
+  nowMs?: number;
+}): Promise<
+  | { ok: true; quote: QuoteResult }
+  | { ok: false; message: string }
+> {
+  const inputCheck = validateFirmQuoteInputs(params);
+  if (!inputCheck.ok) {
+    return inputCheck;
+  }
+  const record = await getTenantFirmQuote(inputCheck.rfqId, params.ownerAddress);
+  return validateFirmQuoteRecord({
+    rfqId: inputCheck.rfqId,
+    record,
+    corridor: params.corridor,
+    amountUsdt: params.amountUsdt,
+    taker: inputCheck.taker,
+    nowMs: params.nowMs ?? Date.now(),
+  });
 }
 
 function postJson<T>(
@@ -393,11 +456,12 @@ export async function requestTextileFirmQuote(params: {
   corridor: CorridorConfig;
   amountUsdt: string;
   taker: `0x${string}`;
+  ownerAddress?: string;
 }): Promise<
   | { ok: true; quote: QuoteResult }
   | { ok: false; code: "missing_api_key" | "no_quote" | "request_failed"; message: string }
 > {
-  const { corridor, amountUsdt, taker } = params;
+  const { corridor, amountUsdt, taker, ownerAddress } = params;
   if (!corridor.textileSupported) {
     return {
       ok: false,
@@ -581,7 +645,7 @@ export async function requestTextileFirmQuote(params: {
     note: "Firm Textile FX quote bound to Altana smart wallet. Execute before expiry.",
   };
 
-  firmQuotesByRfqId.set(rfqId, {
+  const storedRecord: StoredFirmQuoteRecord = {
     rfqId,
     quote: firmQuote,
     corridorId: corridor.id,
@@ -592,6 +656,12 @@ export async function requestTextileFirmQuote(params: {
     taker,
     spender,
     expiresAtMs,
+  };
+  firmQuotesByRfqId.set(rfqId, storedRecord);
+  await saveTenantFirmQuote({
+    ...storedRecord,
+    ownerAddress: normalizeOwnerKey(ownerAddress ?? DEMO_SANDBOX_OWNER),
+    claimToken: json.data.claimToken ?? undefined,
   });
 
   return {
@@ -604,9 +674,14 @@ export async function submitTextileSwapHash(params: {
   chainId: number;
   rfqId: string;
   txHash: string;
+  ownerAddress?: string;
 }): Promise<void> {
   const apiKey = getTextileApiKeyForChain(params.chainId);
-  const claimToken = claimTokensByRfqId.get(params.rfqId);
+  let claimToken = claimTokensByRfqId.get(params.rfqId);
+  if (!claimToken && params.ownerAddress) {
+    const persisted = await getTenantFirmQuote(params.rfqId, params.ownerAddress);
+    claimToken = persisted?.claimToken ?? undefined;
+  }
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   if (claimToken) headers["X-Rfq-Claim"] = claimToken;

@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getCorridorConfig, parseTokenAmount } from "../shared/corridors.js";
 import type { PayoutDraft, QuoteResult } from "../shared/types.js";
 import { app } from "../server/index.js";
-import { saveState } from "../server/state.js";
+import { saveTenantSession } from "../server/state.js";
+import { signInTestOwner } from "./helpers/authTestHelper.js";
 import {
   clearStoredFirmQuotesForTests,
   requestTextileFirmQuote,
@@ -37,24 +38,6 @@ function mockHttpsJsonResponse(statusCode: number, payload: unknown) {
     };
     return req as unknown as ReturnType<typeof https.request>;
   });
-}
-
-async function postJsonLocal(
-  server: http.Server,
-  routePath: string,
-  body: unknown,
-): Promise<{ status: number; json: Record<string, unknown> }> {
-  const addr = server.address();
-  if (!addr || typeof addr === "string") {
-    throw new Error("Test HTTP server did not bind.");
-  }
-  const res = await fetch(`http://127.0.0.1:${addr.port}${routePath}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = (await res.json()) as Record<string, unknown>;
-  return { status: res.status, json };
 }
 
 describe("Textile FX firm-quote flow & server-side binding", () => {
@@ -259,8 +242,11 @@ describe("Textile FX firm-quote flow & server-side binding", () => {
 
   it("rejects browser-echoed indicative previews and unissued firm quotes in POST /api/payout/execute", async () => {
     const corridor = getCorridorConfig("bsc-testnet", "cNGN");
-    saveState({
-      session: {
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const auth = await signInTestOwner(server);
+      await saveTenantSession(auth.ownerAddress, {
         walletAddress: takerWallet,
         publicKey: "0x3333333333333333333333333333333333333333",
         permissions: {
@@ -290,14 +276,8 @@ describe("Textile FX firm-quote flow & server-side binding", () => {
         buyTokenAddress: corridor.buyToken.address,
         buySymbol: "cNGN",
         allowedContracts: corridor.settlementContracts,
-      },
-      identity: null,
-      activities: [],
-    });
+      });
 
-    const server = http.createServer(app);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    try {
       const forgedQuote: QuoteResult = {
         mode: "firm_quote",
         chainId: corridor.chainId,
@@ -326,25 +306,32 @@ describe("Textile FX firm-quote flow & server-side binding", () => {
         note: "Forged",
       };
 
-      const res = await postJsonLocal(server, "/api/payout/execute", {
-        mode: "bsc-testnet",
-        ownerApproved: true,
-        draft: {
-          id: "draft_forged",
-          recipientName: "Ama",
-          recipientWallet: "0x1111111111111111111111111111111111111111",
-          outsideTeamConfirmed: true,
-          recipientConsentConfirmed: true,
-          amountUsdt: "10",
-          destinationCurrency: "cNGN",
-          createdAt: new Date().toISOString(),
-        },
-        quote: forgedQuote,
+      const addr = server.address();
+      if (!addr || typeof addr === "string") throw new Error("Server not bound");
+      const rawRes = await fetch(`http://127.0.0.1:${addr.port}/api/payout/execute`, {
+        method: "POST",
+        headers: auth.headers,
+        body: JSON.stringify({
+          mode: "bsc-testnet",
+          ownerApproved: true,
+          draft: {
+            id: "draft_forged",
+            recipientName: "Ama",
+            recipientWallet: "0x1111111111111111111111111111111111111111",
+            outsideTeamConfirmed: true,
+            recipientConsentConfirmed: true,
+            amountUsdt: "10",
+            destinationCurrency: "cNGN",
+            createdAt: new Date().toISOString(),
+          },
+          quote: forgedQuote,
+        }),
       });
+      const resJson = (await rawRes.json()) as Record<string, unknown>;
 
-      expect(res.status).toBe(400);
-      expect(res.json.ok).toBe(false);
-      expect(String(res.json.error)).toContain("was not issued by this server");
+      expect(rawRes.status).toBe(400);
+      expect(resJson.ok).toBe(false);
+      expect(String(resJson.error)).toContain("was not issued");
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((err) => (err ? reject(err) : resolve())),
