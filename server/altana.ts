@@ -16,7 +16,13 @@ import {
   withErc8004Registration,
   type NetworkConfig,
 } from "@altananetwork/sdk";
-import { codeFromRepo, verifyTx } from "@celo/attribution-tags";
+import {
+  ERC_8021_MARKER,
+  codeFromRepo,
+  fromDataSuffix,
+  toDataSuffix,
+  verifyTx,
+} from "@celo/attribution-tags";
 import { createPublicClient, encodeFunctionData, erc20Abi, http, isAddress, type Hex } from "viem";
 import {
   BSC_TESTNET_CHAIN_ID,
@@ -42,7 +48,11 @@ import type {
 import { loadState, saveState, type PersistedSessionState } from "./state.js";
 import { getTextileApiKeyForChain, submitTextileSwapHash } from "./textile.js";
 
+export const LOOPS_ASSIGNED_ATTRIBUTION_CODE = "celo_d9e3c2fd94e6";
+export const REPO_DERIVED_ATTRIBUTION_CODE = "celo_6a9ac2fb8a96";
+
 const VALID_ATTRIBUTION_CODE = /^[a-z0-9_]{1,32}$/;
+const ERC_8021_MARKER_BYTES = (ERC_8021_MARKER.length - 2) / 2;
 const NATIVE_GAS_DAILY_CAP = 500_000_000_000_000_000n; // 0.5 native token/day for relay gas
 
 function isValidPrivateKey(value: string | undefined): value is Hex {
@@ -85,23 +95,124 @@ export function getAttributionConfig(): {
       error: "CELO_ATTRIBUTION_CODE must match /^[a-z0-9_]{1,32}$/.",
     };
   }
-  const repoMatchesCode = repoSlug ? codeFromRepo(repoSlug) === code : undefined;
+  const repoCode = repoSlug ? codeFromRepo(repoSlug) : undefined;
+  const repoMatchesCode = repoCode ? repoCode === code : undefined;
+  const combinedCodes = ["altana", code];
+  if (repoCode && !combinedCodes.includes(repoCode)) {
+    combinedCodes.push(repoCode);
+  }
   return {
     status: "configured",
     code,
-    combinedCodes: ["altana", code],
+    combinedCodes,
     repoSlug,
     repoMatchesCode,
   };
 }
 
-function buildAltanaClient(network: NetworkConfig) {
+/**
+ * Appends ERC-8021 attribution codes directly to Textile swap calldata without
+ * creating duplicate or competing ERC-8021 suffixes.
+ */
+export function tagTextileSwapCalldata(swapData: Hex, codes: readonly string[]): Hex {
+  const deduped: string[] = [];
+  for (const c of codes) {
+    const trimmed = c.trim();
+    if (trimmed && VALID_ATTRIBUTION_CODE.test(trimmed) && !deduped.includes(trimmed)) {
+      deduped.push(trimmed);
+    }
+  }
+  if (deduped.length === 0) return swapData;
+
+  const existing = fromDataSuffix(swapData);
+  if (!existing) {
+    return `${swapData}${toDataSuffix(deduped).slice(2)}` as Hex;
+  }
+  if (existing.schemaId !== 0) {
+    return swapData;
+  }
+
+  const merged = [...existing.codes];
+  for (const c of deduped) {
+    if (!merged.includes(c)) merged.push(c);
+  }
+  const existingBytes = existing.codes.join(",").length + 1 + 1 + ERC_8021_MARKER_BYTES;
+  const stripped = swapData.slice(0, swapData.length - existingBytes * 2);
+  return `${stripped}${toDataSuffix(merged).slice(2)}` as Hex;
+}
+
+export function buildTextilePayoutCalls(params: {
+  corridor: CorridorConfig;
+  quote: QuoteResult;
+  recipientWallet: `0x${string}`;
+  spender: `0x${string}`;
+  currentAllowance: bigint;
+  attributionCodes?: readonly string[];
+}): Array<{ to: `0x${string}`; data: Hex; value: bigint }> {
+  const { corridor, quote, recipientWallet, spender, currentAllowance, attributionCodes = [] } =
+    params;
+
+  if (!quote.transactions?.swap) {
+    throw new Error("Firm quote is missing swap transaction calldata.");
+  }
+
+  const calls: Array<{ to: `0x${string}`; data: Hex; value: bigint }> = [];
+  const required = BigInt(quote.takerPaysAtomic);
+
+  if (currentAllowance < required) {
+    if (currentAllowance > 0n) {
+      calls.push({
+        to: corridor.sellToken.address,
+        data: encodeFunctionData({
+          abi: erc20Abi,
+          functionName: "approve",
+          args: [spender, 0n],
+        }),
+        value: 0n,
+      });
+    }
+    calls.push({
+      to: corridor.sellToken.address,
+      data: encodeFunctionData({
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [spender, required],
+      }),
+      value: 0n,
+    });
+  }
+
+  const taggedSwapData = tagTextileSwapCalldata(quote.transactions.swap.data, attributionCodes);
+  calls.push({
+    to: quote.transactions.swap.to,
+    data: taggedSwapData,
+    value: BigInt(quote.transactions.swap.value || "0"),
+  });
+
+  calls.push({
+    to: corridor.buyToken.address,
+    data: encodeFunctionData({
+      abi: erc20Abi,
+      functionName: "transfer",
+      args: [recipientWallet, BigInt(quote.buyAmountAtomic)],
+    }),
+    value: 0n,
+  });
+
+  return calls;
+}
+
+function buildAltanaClient(network: NetworkConfig, opts?: { disableSdkTagging?: boolean }) {
   const attr = getAttributionConfig();
   return createClient({
     chains: [network],
     defaultChainId: network.chainId,
     agentIdentity: false,
-    ...(attr.status === "configured" && attr.code ? { appCode: attr.code } : {}),
+    ...(opts?.disableSdkTagging
+      ? { attribution: false as const }
+      : attr.status === "configured" && attr.code
+        ? { appCode: attr.code }
+        : {}),
   });
 }
 
@@ -1036,8 +1147,14 @@ export async function executeOnchainPayout(params: {
     return { ok: false, error: `Settlement target ${spender} is not in the granted session allowlist.` };
   }
 
+  const attributionCodes =
+    attr.status === "configured" ? (attr.combinedCodes ?? (attr.code ? [attr.code] : [])) : [];
+
   const network = getNetworkConfigForMode(mode);
-  const client = buildAltanaClient(network);
+  // Disable SDK's trailing-call tagger when swap calldata is tagged directly so there is no duplicate suffix.
+  const client = buildAltanaClient(network, {
+    disableSdkTagging: attributionCodes.length > 0,
+  });
   const sessionSigner = signerFromPrivateKey(sessionKey);
   const session = deserializeSession(
     {
@@ -1054,7 +1171,6 @@ export async function executeOnchainPayout(params: {
     transport: http(getRpcUrl(network.chainId)),
   });
 
-  const required = BigInt(quote.takerPaysAtomic);
   const currentAllowance = await publicClient.readContract({
     address: corridor.sellToken.address,
     abi: erc20Abi,
@@ -1062,47 +1178,13 @@ export async function executeOnchainPayout(params: {
     args: [session.walletAddress, spender],
   });
 
-  const calls: Array<{ to: `0x${string}`; data: Hex; value: bigint }> = [];
-
-  if (currentAllowance < required) {
-    if (currentAllowance > 0n) {
-      calls.push({
-        to: corridor.sellToken.address,
-        data: encodeFunctionData({
-          abi: erc20Abi,
-          functionName: "approve",
-          args: [spender, 0n],
-        }),
-        value: 0n,
-      });
-    }
-    calls.push({
-      to: corridor.sellToken.address,
-      data: encodeFunctionData({
-        abi: erc20Abi,
-        functionName: "approve",
-        args: [spender, required],
-      }),
-      value: 0n,
-    });
-  }
-
-  calls.push({
-    to: quote.transactions.swap.to,
-    data: quote.transactions.swap.data,
-    value: BigInt(quote.transactions.swap.value || "0"),
-  });
-
-  // Transfer exact converted local stablecoin to external freelancer wallet.
-  // Because this is the last call with data, Altana SDK appends ERC-8021 attribution here.
-  calls.push({
-    to: corridor.buyToken.address,
-    data: encodeFunctionData({
-      abi: erc20Abi,
-      functionName: "transfer",
-      args: [recipientWallet, BigInt(quote.buyAmountAtomic)],
-    }),
-    value: 0n,
+  const calls = buildTextilePayoutCalls({
+    corridor,
+    quote,
+    recipientWallet,
+    spender,
+    currentAllowance,
+    attributionCodes,
   });
 
   try {
