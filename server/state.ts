@@ -27,6 +27,9 @@ export interface PersistedIdentityState {
   agentId: string;
   txHash: `0x${string}`;
   registeredAt: string;
+  status?: "pending_uri" | "pending_readback" | "verified";
+  setUriTxHash?: `0x${string}`;
+  attributionVerified?: boolean;
 }
 
 export interface AuthChallengeRecord {

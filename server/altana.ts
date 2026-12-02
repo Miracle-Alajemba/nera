@@ -3,7 +3,12 @@ import {
   CELO,
   CELO_SEPOLIA,
   agentPageUrl,
+  attributionCodes,
+  attributionTag,
+  buildErc8004RegisterCall,
+  buildErc8004SetAgentUriCall,
   createClient,
+  decodeErc8004AgentUri,
   deserializeSession,
   encodeErc8004AgentUri,
   erc8004AgentCount,
@@ -13,6 +18,7 @@ import {
   serializeSession,
   setErc8004AgentUri,
   signerFromPrivateKey,
+  tagCalls,
   withErc8004Registration,
   type NetworkConfig,
 } from "@altananetwork/sdk";
@@ -28,6 +34,7 @@ import {
   BSC_TESTNET_CHAIN_ID,
   CELO_MAINNET_CHAIN_ID,
   ERC8004_REGISTRIES,
+  EXPECTED_OWNER_PASSKEY_WALLET,
   MAX_PREPARED_SPEND_CAP_USDT,
   MAX_SESSION_EXPIRY_HOURS,
   getAltanaExplorerWalletUrl,
@@ -64,6 +71,7 @@ export const REPO_DERIVED_ATTRIBUTION_CODE = "celo_6a9ac2fb8a96";
 const VALID_ATTRIBUTION_CODE = /^[a-z0-9_]{1,32}$/;
 const ERC_8021_MARKER_BYTES = (ERC_8021_MARKER.length - 2) / 2;
 const NATIVE_GAS_DAILY_CAP = 500_000_000_000_000_000n; // 0.5 native token/day for relay gas
+export const MIN_ERC8004_GAS_BALANCE_WEI = 10_000_000_000_000_000n; // 0.01 CELO / native token minimum preflight
 
 function isValidPrivateKey(value: string | undefined): value is Hex {
   return Boolean(value && /^0x[0-9a-fA-F]{64}$/.test(value.trim()));
@@ -658,32 +666,255 @@ export async function revokeOnchainSession(
   }
 }
 
-export async function registerOnchainErc8004Identity(params: {
-  mode: NetworkMode;
-  name: string;
-  description: string;
-  endpoint: string;
-  ownerAddress?: string;
-}): Promise<{ ok: true; agentId: string; txHash: `0x${string}` } | { ok: false; error: string }> {
+export function isErc8004RegistrationEnabled(): boolean {
+  return process.env.ENABLE_ERC8004_REGISTRATION === "true";
+}
+
+export function buildTaggedErc8004Calls(params: {
+  chainId: number;
+  agentUri: string;
+  agentId?: bigint;
+  updatedAgentUri?: string;
+  attributionCode: string;
+}): {
+  tag: Hex;
+  registerCall: { to: `0x${string}`; data: Hex };
+  setUriCall?: { to: `0x${string}`; data: Hex };
+} {
+  const tag = attributionTag(attributionCodes(params.attributionCode));
+  const rawRegister = buildErc8004RegisterCall(params.chainId, params.agentUri, []);
+  const [taggedRegister] = tagCalls([rawRegister], tag, { session: false });
+
+  let setUriCall: { to: `0x${string}`; data: Hex } | undefined;
+  if (params.agentId !== undefined && params.updatedAgentUri) {
+    const rawSetUri = buildErc8004SetAgentUriCall(
+      params.chainId,
+      params.agentId,
+      params.updatedAgentUri,
+    );
+    const [taggedSetUri] = tagCalls([rawSetUri], tag, { session: false });
+    setUriCall = {
+      to: taggedSetUri.to as `0x${string}`,
+      data: taggedSetUri.data as Hex,
+    };
+  }
+
+  return {
+    tag,
+    registerCall: {
+      to: taggedRegister.to as `0x${string}`,
+      data: taggedRegister.data as Hex,
+    },
+    setUriCall,
+  };
+}
+
+export interface Erc8004RegistrationDeps {
+  getSigner?: () => ReturnType<typeof getAdminSigner>;
+  createWallet?: (
+    network: NetworkConfig,
+    signer: NonNullable<ReturnType<typeof getAdminSigner>>,
+  ) => Promise<{ address: `0x${string}` }>;
+  verifyOwnerAuthorization?: (params: {
+    ownerAddress: string;
+    walletAddress: `0x${string}`;
+    network: NetworkConfig;
+    registryAddress: `0x${string}`;
+  }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  getNativeBalance?: (network: NetworkConfig, walletAddress: `0x${string}`) => Promise<bigint>;
+  getAgentCount?: (network: NetworkConfig, walletAddress: `0x${string}`) => Promise<bigint>;
+  registerAgent?: (
+    wallet: { address: `0x${string}` },
+    signer: NonNullable<ReturnType<typeof getAdminSigner>>,
+    params: { agentUri: string },
+    opts: { network: NetworkConfig; attribution?: Hex },
+  ) => Promise<{ agentId: bigint; transactionHash?: `0x${string}` }>;
+  setAgentUri?: (
+    wallet: { address: `0x${string}` },
+    signer: NonNullable<ReturnType<typeof getAdminSigner>>,
+    params: { agentId: bigint; agentUri: string },
+    opts: { network: NetworkConfig; attribution?: Hex },
+  ) => Promise<{ transactionHash?: `0x${string}` }>;
+  getAgent?: (
+    network: NetworkConfig,
+    agentId: bigint,
+  ) => Promise<{ owner: `0x${string}`; agentUri: string }>;
+  verifyTransactionAttribution?: (
+    network: NetworkConfig,
+    txHash: `0x${string}`,
+  ) => Promise<{ codes: string[] } | null>;
+}
+
+async function verifyLoopsWalletAuthorization(params: {
+  ownerAddress: string;
+  walletAddress: `0x${string}`;
+  network: NetworkConfig;
+  registryAddress: `0x${string}`;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { ownerAddress, walletAddress, network, registryAddress } = params;
+  const scopedSession = await readScopedSession(ownerAddress);
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  if (
+    !scopedSession ||
+    scopedSession.status !== "enforced_onchain" ||
+    scopedSession.chainId !== network.chainId ||
+    scopedSession.expiry <= nowSec ||
+    scopedSession.walletAddress.toLowerCase() !== walletAddress.toLowerCase()
+  ) {
+    return {
+      ok: false,
+      error: `Authenticated owner ${ownerAddress} has no active, verified Altana authorization for Loops wallet ${walletAddress} on chain ${network.chainId}. External Altana cross-origin passkey/session approval is required first.`,
+    };
+  }
+
+  const calls = scopedSession.permissions?.calls ?? [];
+  const hasRegisterPerm = calls.some((c) =>
+    callMatchesTargetAndSig(c, registryAddress, "register(string,(string,bytes)[])"),
+  );
+  const hasSetUriPerm = calls.some((c) =>
+    callMatchesTargetAndSig(c, registryAddress, "setAgentURI(uint256,string)"),
+  );
+  if (!hasRegisterPerm || !hasSetUriPerm) {
+    return {
+      ok: false,
+      error: `Verified Altana session for ${walletAddress} lacks required ERC-8004 permissions (register + setAgentURI on ${registryAddress}).`,
+    };
+  }
+
+  return { ok: true };
+}
+
+export async function registerOnchainErc8004Identity(
+  params: {
+    mode: NetworkMode;
+    name: string;
+    description: string;
+    endpoint: string;
+    ownerAddress?: string;
+  },
+  deps: Erc8004RegistrationDeps = {},
+): Promise<
+  | {
+      ok: true;
+      agentId: string;
+      txHash: `0x${string}`;
+      setUriTxHash?: `0x${string}`;
+      registryAddress: `0x${string}`;
+      chainId: number;
+      ownerWallet: `0x${string}`;
+      attributionApplied: boolean;
+      attributionVerified: boolean;
+      reconciled?: boolean;
+    }
+  | { ok: false; error: string }
+> {
   const { mode, name, description, endpoint, ownerAddress } = params;
   if (mode === "demo") {
     return { ok: false, error: "Switch to BSC Testnet or Celo Mainnet to register ERC-8004 identity." };
   }
-  if (mode === "celo-mainnet" && process.env.ENABLE_MAINNET_EXECUTION !== "true") {
+  if (mode === "celo-mainnet" && !isErc8004RegistrationEnabled()) {
     return {
       ok: false,
-      error: "Mainnet execution is disabled. Set ENABLE_MAINNET_EXECUTION=true in .env after owner confirmation.",
+      error:
+        "ERC-8004 mainnet registration is disabled. Set ENABLE_ERC8004_REGISTRATION=true on the server (independent of ENABLE_MAINNET_EXECUTION).",
+    };
+  }
+  if (!ownerAddress) {
+    return {
+      ok: false,
+      error: "Authenticated business owner session is required before registering ERC-8004 identity.",
     };
   }
 
-  const adminSigner = getAdminSigner();
+  const attr = getAttributionConfig();
+  let tagHex: Hex | undefined;
+  if (mode === "celo-mainnet") {
+    if (attr.status !== "configured" || attr.code !== LOOPS_ASSIGNED_ATTRIBUTION_CODE) {
+      return {
+        ok: false,
+        error: `CELO_ATTRIBUTION_CODE must be set to ${LOOPS_ASSIGNED_ATTRIBUTION_CODE} before Celo Mainnet ERC-8004 registration.`,
+      };
+    }
+    tagHex = attributionTag(attributionCodes(attr.code));
+  } else if (attr.status === "configured" && attr.code) {
+    tagHex = attributionTag(attributionCodes(attr.code));
+  }
+
+  const adminSigner = (deps.getSigner ?? getAdminSigner)();
   if (!adminSigner) {
-    return { ok: false, error: "ALTANA_ADMIN_PRIVATE_KEY is not configured in .env." };
+    return { ok: false, error: "ALTANA_ADMIN_PRIVATE_KEY is not configured on the server." };
   }
 
   const network = getNetworkConfigForMode(mode);
-  const client = buildAltanaClient(network);
-  const wallet = await client.createWallet({ signer: adminSigner });
+  const expectedRegistry = (ERC8004_REGISTRIES[network.chainId] ??
+    erc8004Registry(network.chainId)) as `0x${string}`;
+
+  const wallet = deps.createWallet
+    ? await deps.createWallet(network, adminSigner)
+    : await buildAltanaClient(network).createWallet({ signer: adminSigner });
+
+  if (
+    mode === "celo-mainnet" &&
+    wallet.address.toLowerCase() !== EXPECTED_OWNER_PASSKEY_WALLET.toLowerCase()
+  ) {
+    return {
+      ok: false,
+      error: `Altana wallet/signer mismatch: derived wallet ${wallet.address} does not match Loops agent wallet ${EXPECTED_OWNER_PASSKEY_WALLET}.`,
+    };
+  }
+
+  // Require verifiable authorization binding the authenticated caller to the target Altana wallet.
+  if (mode === "celo-mainnet") {
+    const authCheck = await (deps.verifyOwnerAuthorization ?? verifyLoopsWalletAuthorization)({
+      ownerAddress,
+      walletAddress: wallet.address,
+      network,
+      registryAddress: expectedRegistry,
+    });
+    if (!authCheck.ok) {
+      return authCheck;
+    }
+  }
+
+  const registerFn =
+    deps.registerAgent ??
+    ((w, s, p, o) =>
+      registerErc8004Agent(
+        w as never,
+        s as never,
+        p as never,
+        o as never,
+      ));
+  const setUriFn =
+    deps.setAgentUri ??
+    ((w, s, p, o) =>
+      setErc8004AgentUri(
+        w as never,
+        s as never,
+        p as never,
+        o as never,
+      ));
+  const getAgentFn = deps.getAgent ?? getErc8004Agent;
+  const getAgentCountFn = deps.getAgentCount ?? erc8004AgentCount;
+  const getNativeBalanceFn =
+    deps.getNativeBalance ??
+    (async (net: NetworkConfig, addr: `0x${string}`) => {
+      const bal = await buildAltanaClient(net).balances({
+        wallet: addr,
+        tokens: [],
+        chainId: net.chainId,
+      });
+      return BigInt(bal.native);
+    });
+  const verifyTxFn =
+    deps.verifyTransactionAttribution ??
+    (async (net: NetworkConfig, hash: `0x${string}`) => {
+      const publicClient = createPublicClient({
+        transport: http(getRpcUrl(net.chainId)),
+      });
+      return verifyTx({ client: publicClient, hash });
+    });
 
   try {
     const record = {
@@ -695,32 +926,189 @@ export async function registerOnchainErc8004Identity(params: {
       registrations: [],
     };
 
-    const minted = await registerErc8004Agent(
-      wallet,
-      adminSigner,
-      { agentUri: encodeErc8004AgentUri(record) },
-      { network },
+    const existing = await readScopedIdentity(ownerAddress);
+    const hasExistingForChain = Boolean(
+      existing && existing.chainId === network.chainId && existing.agentId,
     );
 
-    const updated = withErc8004Registration(record, minted.agentId, network.chainId);
-    await setErc8004AgentUri(
-      wallet,
-      adminSigner,
-      { agentId: minted.agentId, agentUri: encodeErc8004AgentUri(updated) },
-      { network },
-    );
+    // If already verified, reconcile readback and return without minting a duplicate.
+    if (hasExistingForChain && (!existing!.status || existing!.status === "verified")) {
+      const existingId = BigInt(existing!.agentId);
+      const readback = await getAgentFn(network, existingId);
+      if (!readback || readback.owner.toLowerCase() !== wallet.address.toLowerCase()) {
+        return {
+          ok: false,
+          error: `Existing ERC-8004 agent #${existing!.agentId} failed owner reconciliation.`,
+        };
+      }
+      return {
+        ok: true,
+        agentId: existing!.agentId,
+        txHash: existing!.txHash,
+        setUriTxHash: existing!.setUriTxHash,
+        registryAddress: expectedRegistry,
+        chainId: network.chainId,
+        ownerWallet: wallet.address,
+        attributionApplied: Boolean(existing!.attributionVerified),
+        attributionVerified: Boolean(existing!.attributionVerified),
+        reconciled: true,
+      };
+    }
 
-    const txHash = minted.transactionHash ?? ("0x" as `0x${string}`);
+    const needsOnchainTx =
+      !hasExistingForChain || existing!.status === "pending_uri";
+
+    // Native CELO / gas balance preflight before any onchain write.
+    if (needsOnchainTx) {
+      let nativeBalance: bigint;
+      try {
+        nativeBalance = await getNativeBalanceFn(network, wallet.address);
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? `Native gas balance preflight failed: ${err.message}`
+              : "Native gas balance preflight failed: unable to verify gas balance.",
+        };
+      }
+      if (nativeBalance < MIN_ERC8004_GAS_BALANCE_WEI) {
+        return {
+          ok: false,
+          error: `Insufficient native gas balance on chain ${network.chainId}: ${nativeBalance.toString()} wei is below minimum ${MIN_ERC8004_GAS_BALANCE_WEI.toString()} wei required for ERC-8004 registration.`,
+        };
+      }
+    }
+
+    let agentIdBigInt: bigint;
+    let mintTxHash: `0x${string}`;
+    let setUriTxHash: `0x${string}` | undefined = existing?.setUriTxHash;
+
+    if (!hasExistingForChain) {
+      // Prevent duplicate mint if wallet already holds an ERC-8004 identity onchain.
+      const existingOnchainCount = await getAgentCountFn(network, wallet.address);
+      if (existingOnchainCount > 0n) {
+        return {
+          ok: false,
+          error: `Altana wallet ${wallet.address} already holds ${existingOnchainCount.toString()} ERC-8004 identity token(s) on chain ${network.chainId}. Reconcile the existing agentId instead of minting a duplicate.`,
+        };
+      }
+
+      const minted = await registerFn(
+        wallet,
+        adminSigner,
+        { agentUri: encodeErc8004AgentUri(record) },
+        { network, ...(tagHex ? { attribution: tagHex } : {}) },
+      );
+      agentIdBigInt = minted.agentId;
+      mintTxHash = minted.transactionHash ?? ("0x" as `0x${string}`);
+
+      // Persist pending_uri immediately so retries resume setAgentURI instead of re-minting.
+      await writeScopedIdentity(ownerAddress, {
+        chainId: network.chainId,
+        agentId: agentIdBigInt.toString(),
+        txHash: mintTxHash,
+        registeredAt: new Date().toISOString(),
+        status: "pending_uri",
+        attributionVerified: false,
+      });
+    } else {
+      agentIdBigInt = BigInt(existing!.agentId);
+      mintTxHash = existing!.txHash;
+    }
+
+    if (!hasExistingForChain || existing!.status === "pending_uri") {
+      const updated = withErc8004Registration(record, agentIdBigInt, network.chainId);
+      const setUriRes = await setUriFn(
+        wallet,
+        adminSigner,
+        { agentId: agentIdBigInt, agentUri: encodeErc8004AgentUri(updated) },
+        { network, ...(tagHex ? { attribution: tagHex } : {}) },
+      );
+      setUriTxHash = setUriRes?.transactionHash ?? setUriTxHash;
+
+      await writeScopedIdentity(ownerAddress, {
+        chainId: network.chainId,
+        agentId: agentIdBigInt.toString(),
+        txHash: mintTxHash,
+        setUriTxHash,
+        registeredAt: existing?.registeredAt ?? new Date().toISOString(),
+        status: "pending_readback",
+        attributionVerified: false,
+      });
+    }
+
+    // Mandatory onchain readback verification — never swallow readback failures.
+    const readback = await getAgentFn(network, agentIdBigInt);
+    if (!readback || readback.owner.toLowerCase() !== wallet.address.toLowerCase()) {
+      return {
+        ok: false,
+        error: `ERC-8004 readback owner mismatch: expected ${wallet.address}, got ${readback?.owner ?? "none"}.`,
+      };
+    }
+
+    const decoded = decodeErc8004AgentUri(readback.agentUri);
+    const expectedAgentRegistry = `eip155:${network.chainId}:${expectedRegistry}`.toLowerCase();
+    const hasExpectedRegistration = (decoded.registrations ?? []).some(
+      (entry) =>
+        entry.agentId === Number(agentIdBigInt) &&
+        entry.agentRegistry.toLowerCase() === expectedAgentRegistry,
+    );
+    if (!hasExpectedRegistration) {
+      return {
+        ok: false,
+        error: `ERC-8004 readback URI missing expected registration entry for ${expectedAgentRegistry} #${agentIdBigInt.toString()}.`,
+      };
+    }
+
+    // Verify confirmed transaction attribution onchain (guards against SDK untaggedCalls fallback).
+    let attributionVerified = false;
+    if (mode === "celo-mainnet") {
+      const txHashesToVerify: `0x${string}`[] = [];
+      if (mintTxHash && mintTxHash !== "0x") txHashesToVerify.push(mintTxHash);
+      if (setUriTxHash && setUriTxHash !== "0x") txHashesToVerify.push(setUriTxHash);
+      if (txHashesToVerify.length === 0) {
+        return {
+          ok: false,
+          error: "Missing confirmed transaction hash(es) to verify Loops attribution celo_d9e3c2fd94e6.",
+        };
+      }
+      for (const h of txHashesToVerify) {
+        const verified = await verifyTxFn(network, h);
+        if (!verified || !verified.codes.includes(LOOPS_ASSIGNED_ATTRIBUTION_CODE)) {
+          return {
+            ok: false,
+            error: `Confirmed ERC-8004 transaction ${h} does not carry Loops attribution ${LOOPS_ASSIGNED_ATTRIBUTION_CODE} (SDK untaggedCalls fallback may have stripped the tag).`,
+          };
+        }
+      }
+      attributionVerified = true;
+    } else if (mintTxHash && mintTxHash !== "0x" && attr.code) {
+      const verified = await verifyTxFn(network, mintTxHash).catch(() => null);
+      attributionVerified = Boolean(verified?.codes.includes(attr.code));
+    }
+
     await writeScopedIdentity(ownerAddress, {
       chainId: network.chainId,
-      agentId: minted.agentId.toString(),
-      txHash,
-      registeredAt: new Date().toISOString(),
+      agentId: agentIdBigInt.toString(),
+      txHash: mintTxHash,
+      setUriTxHash,
+      registeredAt: existing?.registeredAt ?? new Date().toISOString(),
+      status: "verified",
+      attributionVerified,
     });
 
-    await getErc8004Agent(network, minted.agentId).catch(() => undefined);
-
-    return { ok: true, agentId: minted.agentId.toString(), txHash };
+    return {
+      ok: true,
+      agentId: agentIdBigInt.toString(),
+      txHash: mintTxHash,
+      setUriTxHash,
+      registryAddress: expectedRegistry,
+      chainId: network.chainId,
+      ownerWallet: wallet.address,
+      attributionApplied: attributionVerified,
+      attributionVerified,
+    };
   } catch (err) {
     return {
       ok: false,
