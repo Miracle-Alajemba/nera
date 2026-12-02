@@ -423,6 +423,48 @@ export async function getWalletAndIdentityStatus(
   };
 }
 
+/**
+ * Non-sensitive app/readiness status for unauthenticated Demo visitors.
+ * Never returns customer-specific wallet addresses, session hashes, or activity data.
+ */
+export function getPublicReadinessStatus(mode: NetworkMode): {
+  session: ActiveSessionInfo;
+  identity: IdentityAttributionStatus;
+} {
+  const network = getNetworkConfigForMode(mode);
+  const corridor = getCorridorConfig(mode, "cNGN");
+  const attr = getAttributionConfig();
+  const registryAddress =
+    ERC8004_REGISTRIES[network.chainId] ?? erc8004Registry(network.chainId);
+
+  return {
+    session: {
+      status: "ui_draft",
+      allowedContracts: corridor.settlementContracts,
+    },
+    identity: {
+      erc8004: {
+        status: "not_registered",
+        registryAddress,
+        chainId: network.chainId,
+      },
+      attribution: {
+        ...attr,
+        verifiedOnTx: false,
+      },
+      textile: {
+        hasLiveKey: Boolean(getTextileApiKeyForChain(CELO_MAINNET_CHAIN_ID)),
+        hasTestKey: Boolean(getTextileApiKeyForChain(BSC_TESTNET_CHAIN_ID)),
+        previewAvailable: true,
+      },
+      altana: {
+        configured: Boolean(getAdminSigner()),
+        mainnetExecutionEnabled: process.env.ENABLE_MAINNET_EXECUTION === "true",
+      },
+    },
+  };
+}
+
 export async function grantOnchainSession(params: {
   mode: NetworkMode;
   destinationCurrency?: CorridorCurrencyCode;

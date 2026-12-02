@@ -395,6 +395,161 @@ describe("owner authentication, CSRF, replay protection, and multi-tenant isolat
     }
   });
 
+  it("never exposes customer activity, recipient names, wallet addresses, or tx details on unauthenticated GET /api/status or spoofed ownerAddress queries", async () => {
+    const { server, baseUrl } = await startTestServer();
+    try {
+      const authA = await signInTestOwner(server, OWNER_A_KEY);
+      const authB = await signInTestOwner(server, OWNER_B_KEY);
+      const demoCorridor = getCorridorConfig("celo-mainnet", "cNGN");
+      const sellAtomic = parseTokenAmount("10", demoCorridor.sellToken.decimals).toString();
+      const buyAtomic = parseTokenAmount("15000", demoCorridor.buyToken.decimals).toString();
+      const previewQuote = {
+        mode: "live_preview" as const,
+        chainId: demoCorridor.chainId,
+        sellSymbol: demoCorridor.sellToken.symbol,
+        buySymbol: demoCorridor.buyToken.symbol,
+        sellDecimals: demoCorridor.sellToken.decimals,
+        buyDecimals: demoCorridor.buyToken.decimals,
+        sellAmountAtomic: sellAtomic,
+        takerPaysAtomic: sellAtomic,
+        buyAmountAtomic: buyAtomic,
+        feeAmountAtomic: "0",
+        rateRay: "1500",
+        effectiveRateDisplay: "1 USD₮ ≈ 1,500.00 cNGN",
+        fetchedAt: new Date().toISOString(),
+        note: "Demo preview",
+      };
+      const demoPermissions = {
+        spendCapUsdt: "100",
+        spendCapLocal: "200000",
+        expiryHours: 24,
+        allowedContracts: demoCorridor.settlementContracts,
+        allowTokenApproval: true,
+        allowSwapExecution: true,
+        allowFreelancerTransfer: true,
+      };
+
+      // Owner A creates a Demo payout
+      const execA = await fetch(`${baseUrl}/api/payout/execute`, {
+        method: "POST",
+        headers: authA.headers,
+        body: JSON.stringify({
+          mode: "demo",
+          ownerApproved: true,
+          idempotencyKey: "privacy_a_1",
+          draft: {
+            id: "privacy_draft_a_1",
+            recipientName: "Secret Freelancer A",
+            recipientWallet: "0x9999999999999999999999999999999999999999",
+            outsideTeamConfirmed: true,
+            recipientConsentConfirmed: true,
+            amountUsdt: "10",
+            destinationCurrency: "cNGN",
+            createdAt: new Date().toISOString(),
+          },
+          quote: previewQuote,
+          permissions: demoPermissions,
+        }),
+      });
+      expect(execA.status).toBe(200);
+
+      // Unauthenticated visitor creates a Demo payout
+      const execAnon = await fetch(`${baseUrl}/api/payout/execute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "demo",
+          ownerApproved: true,
+          idempotencyKey: "privacy_anon_1",
+          draft: {
+            id: "privacy_draft_anon_1",
+            recipientName: "Anon Sandbox Recipient",
+            recipientWallet: "0x8888888888888888888888888888888888888888",
+            outsideTeamConfirmed: true,
+            recipientConsentConfirmed: true,
+            amountUsdt: "10",
+            destinationCurrency: "cNGN",
+            createdAt: new Date().toISOString(),
+          },
+          quote: previewQuote,
+          permissions: demoPermissions,
+        }),
+      });
+      expect(execAnon.status).toBe(200);
+
+      // Colliding unauthenticated retry must not echo stored item/recipient data
+      const collideAnon = await fetch(`${baseUrl}/api/payout/execute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "demo",
+          ownerApproved: true,
+          idempotencyKey: "privacy_anon_1",
+          draft: {
+            id: "privacy_draft_anon_1",
+            recipientName: "Other",
+            recipientWallet: "0x7777777777777777777777777777777777777777",
+            outsideTeamConfirmed: true,
+            recipientConsentConfirmed: true,
+            amountUsdt: "10",
+            destinationCurrency: "cNGN",
+            createdAt: new Date().toISOString(),
+          },
+          quote: previewQuote,
+          permissions: demoPermissions,
+        }),
+      });
+      expect(collideAnon.status).toBe(409);
+      const collideText = await collideAnon.text();
+      expect(collideText).not.toContain("Anon Sandbox Recipient");
+      expect(collideText).not.toContain("0x8888888888888888888888888888888888888888");
+
+      // Unauthenticated GET /api/status (including spoofed ownerAddress query) sees zero customer data
+      for (const route of [
+        "/api/status",
+        "/api/status?mode=demo",
+        `/api/status?mode=demo&ownerAddress=${authA.ownerAddress}`,
+      ]) {
+        const res = await fetch(`${baseUrl}${route}`);
+        expect(res.status, route).toBe(200);
+        const text = await res.text();
+        const json = JSON.parse(text) as {
+          ownerAddress: string | null;
+          activities: unknown[];
+          session: { walletAddress?: string };
+          identity: { altana: { walletAddress?: string }; attribution: { verifiedTxHash?: string } };
+        };
+        expect(json.ownerAddress).toBeNull();
+        expect(json.activities).toEqual([]);
+        expect(json.session.walletAddress).toBeUndefined();
+        expect(json.identity.altana.walletAddress).toBeUndefined();
+        expect(json.identity.attribution.verifiedTxHash).toBeUndefined();
+        expect(text).not.toContain("Secret Freelancer A");
+        expect(text).not.toContain("Anon Sandbox Recipient");
+        expect(text).not.toContain("0x9999999999999999999999999999999999999999");
+        expect(text).not.toContain("0x8888888888888888888888888888888888888888");
+      }
+
+      // Authenticated Owner B cannot see Owner A's Demo records even with spoofed query param
+      const statusB = await fetch(
+        `${baseUrl}/api/status?mode=demo&ownerAddress=${authA.ownerAddress}`,
+        { headers: { Cookie: authB.cookieHeader } },
+      );
+      expect(statusB.status).toBe(200);
+      const statusBText = await statusB.text();
+      const statusBJson = JSON.parse(statusBText) as {
+        ownerAddress: string;
+        activities: unknown[];
+      };
+      expect(statusBJson.ownerAddress).toBe(authB.ownerAddress);
+      expect(statusBJson.activities).toEqual([]);
+      expect(statusBText).not.toContain("Secret Freelancer A");
+      expect(statusBText).not.toContain("0x9999999999999999999999999999999999999999");
+    } finally {
+      await stopTestServer(server);
+    }
+  });
+
   it("blocks live-mode operations on Vercel with 503 when DATABASE_URL is missing, while keeping Demo mode active", async () => {
     process.env.VERCEL = "1";
     const { server, baseUrl } = await startTestServer();

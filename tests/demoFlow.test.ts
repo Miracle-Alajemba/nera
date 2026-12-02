@@ -13,6 +13,7 @@ import type {
   SessionPermissionsConfig,
 } from "../shared/types.js";
 import { app } from "../server/index.js";
+import { signInTestOwner } from "./helpers/authTestHelper.js";
 
 const STATE_FILE = path.join(os.tmpdir(), `nera-demo-test-${process.pid}.json`);
 
@@ -72,6 +73,7 @@ async function callApi(
   method: "GET" | "POST",
   route: string,
   body?: Record<string, unknown>,
+  headersOverride?: Record<string, string>,
 ): Promise<{ status: number; json: Record<string, unknown> }> {
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -83,11 +85,28 @@ async function callApi(
   try {
     const res = await fetch(`http://127.0.0.1:${addr.port}${route}`, {
       method,
-      headers: body ? { "Content-Type": "application/json" } : undefined,
+      headers: headersOverride ?? (body ? { "Content-Type": "application/json" } : undefined),
       body: body ? JSON.stringify(body) : undefined,
     });
     const json = (await res.json()) as Record<string, unknown>;
     return { status: res.status, json };
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+async function withDemoServer<T>(
+  fn: (baseUrl: string, server: http.Server) => Promise<T>,
+): Promise<T> {
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  if (!addr || typeof addr === "string") {
+    server.close();
+    throw new Error("Failed to bind ephemeral server");
+  }
+  try {
+    return await fn(`http://127.0.0.1:${addr.port}`, server);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
@@ -187,63 +206,87 @@ describe("Demo mode end-to-end payout workflow", () => {
     const quote = makeDemoPreviewQuote("25");
     const permissions = makeDemoPermissions();
 
-    const successRes = await callApi("POST", "/api/payout/execute", {
-      mode: "demo",
-      draft,
-      quote,
-      permissions,
-      ownerApproved: true,
-      idempotencyKey: draft.id,
+    await withDemoServer(async (baseUrl, server) => {
+      const auth = await signInTestOwner(server);
+      const successRes = await fetch(`${baseUrl}/api/payout/execute`, {
+        method: "POST",
+        headers: auth.headers,
+        body: JSON.stringify({
+          mode: "demo",
+          draft,
+          quote,
+          permissions,
+          ownerApproved: true,
+          idempotencyKey: draft.id,
+        }),
+      });
+      const successJson = (await successRes.json()) as Record<string, unknown>;
+
+      expect(successRes.status).toBe(200);
+      expect(successJson.ok).toBe(true);
+      expect(successJson.simulated).toBe(true);
+
+      const item = successJson.item as PayoutActivityItem;
+      expect(item.mode).toBe("simulated");
+      expect(item.status).toBe("confirmed");
+      expect(item.txHash).toBeUndefined();
+      expect(item.callsId).toBeUndefined();
+      expect(item.explorerUrl).toBeUndefined();
+      expect(item.recipientName).toBe("Amara Okafor");
+      expect(item.buyAmountDisplay).toBe("39,000");
+
+      // Ledger persists for the authenticated owner and is returned by GET /api/status
+      const statusRes = await fetch(`${baseUrl}/api/status?mode=demo`, {
+        headers: { Cookie: auth.cookieHeader },
+      });
+      const statusJson = (await statusRes.json()) as Record<string, unknown>;
+      expect(statusRes.status).toBe(200);
+      const activities = statusJson.activities as PayoutActivityItem[];
+      expect(activities).toHaveLength(1);
+      expect(activities[0]?.id).toBe(item.id);
+      expect(activities[0]?.mode).toBe("simulated");
+
+      // Repeated submission with the same idempotency key is rejected (409)
+      const duplicateRes = await fetch(`${baseUrl}/api/payout/execute`, {
+        method: "POST",
+        headers: auth.headers,
+        body: JSON.stringify({
+          mode: "demo",
+          draft,
+          quote,
+          permissions,
+          ownerApproved: true,
+          idempotencyKey: draft.id,
+        }),
+      });
+      const duplicateJson = (await duplicateRes.json()) as Record<string, unknown>;
+      expect(duplicateRes.status).toBe(409);
+      expect(duplicateJson.ok).toBe(false);
+      expect(String(duplicateJson.error)).toContain("Duplicate payout prevented");
+
+      // Repeated submission of the same draft.id even with a different idempotencyKey is rejected (409)
+      const retryDifferentKeyRes = await fetch(`${baseUrl}/api/payout/execute`, {
+        method: "POST",
+        headers: auth.headers,
+        body: JSON.stringify({
+          mode: "demo",
+          draft,
+          quote,
+          permissions,
+          ownerApproved: true,
+          idempotencyKey: "retry_alt_key_1",
+        }),
+      });
+      const retryJson = (await retryDifferentKeyRes.json()) as Record<string, unknown>;
+      expect(retryDifferentKeyRes.status).toBe(409);
+      expect(retryJson.ok).toBe(false);
+
+      const finalStatus = await fetch(`${baseUrl}/api/status?mode=demo`, {
+        headers: { Cookie: auth.cookieHeader },
+      });
+      const finalJson = (await finalStatus.json()) as Record<string, unknown>;
+      expect((finalJson.activities as PayoutActivityItem[])).toHaveLength(1);
     });
-
-    expect(successRes.status).toBe(200);
-    expect(successRes.json.ok).toBe(true);
-    expect(successRes.json.simulated).toBe(true);
-
-    const item = successRes.json.item as PayoutActivityItem;
-    expect(item.mode).toBe("simulated");
-    expect(item.status).toBe("confirmed");
-    expect(item.txHash).toBeUndefined();
-    expect(item.callsId).toBeUndefined();
-    expect(item.explorerUrl).toBeUndefined();
-    expect(item.recipientName).toBe("Amara Okafor");
-    expect(item.buyAmountDisplay).toBe("39,000");
-
-    // Ledger persists and is returned by GET /api/status
-    const statusRes = await callApi("GET", "/api/status?mode=demo");
-    expect(statusRes.status).toBe(200);
-    const activities = statusRes.json.activities as PayoutActivityItem[];
-    expect(activities).toHaveLength(1);
-    expect(activities[0]?.id).toBe(item.id);
-    expect(activities[0]?.mode).toBe("simulated");
-
-    // Repeated submission with the same idempotency key is rejected (409)
-    const duplicateRes = await callApi("POST", "/api/payout/execute", {
-      mode: "demo",
-      draft,
-      quote,
-      permissions,
-      ownerApproved: true,
-      idempotencyKey: draft.id,
-    });
-    expect(duplicateRes.status).toBe(409);
-    expect(duplicateRes.json.ok).toBe(false);
-    expect(String(duplicateRes.json.error)).toContain("Duplicate payout prevented");
-
-    // Repeated submission of the same draft.id even with a different idempotencyKey is rejected (409)
-    const retryDifferentKeyRes = await callApi("POST", "/api/payout/execute", {
-      mode: "demo",
-      draft,
-      quote,
-      permissions,
-      ownerApproved: true,
-      idempotencyKey: "retry_alt_key_1",
-    });
-    expect(retryDifferentKeyRes.status).toBe(409);
-    expect(retryDifferentKeyRes.json.ok).toBe(false);
-
-    const finalStatus = await callApi("GET", "/api/status?mode=demo");
-    expect((finalStatus.json.activities as PayoutActivityItem[])).toHaveLength(1);
   });
 
   it("produces exactly one SIMULATED DEMO ledger entry under concurrent rapid approvals", async () => {
@@ -259,18 +302,32 @@ describe("Demo mode end-to-end payout workflow", () => {
       idempotencyKey: draft.id,
     };
 
-    const [r1, r2] = await Promise.all([
-      callApi("POST", "/api/payout/execute", payload),
-      callApi("POST", "/api/payout/execute", payload),
-    ]);
+    await withDemoServer(async (baseUrl, server) => {
+      const auth = await signInTestOwner(server);
+      const [r1, r2] = await Promise.all([
+        fetch(`${baseUrl}/api/payout/execute`, {
+          method: "POST",
+          headers: auth.headers,
+          body: JSON.stringify(payload),
+        }),
+        fetch(`${baseUrl}/api/payout/execute`, {
+          method: "POST",
+          headers: auth.headers,
+          body: JSON.stringify(payload),
+        }),
+      ]);
 
-    const statuses = [r1.status, r2.status].sort((a, b) => a - b);
-    expect(statuses).toEqual([200, 409]);
+      const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+      expect(statuses).toEqual([200, 409]);
 
-    const statusRes = await callApi("GET", "/api/status?mode=demo");
-    const activities = statusRes.json.activities as PayoutActivityItem[];
-    expect(activities).toHaveLength(1);
-    expect(activities[0]?.mode).toBe("simulated");
-    expect(activities[0]?.draftId).toBe(draft.id);
+      const statusRes = await fetch(`${baseUrl}/api/status?mode=demo`, {
+        headers: { Cookie: auth.cookieHeader },
+      });
+      const statusJson = (await statusRes.json()) as Record<string, unknown>;
+      const activities = statusJson.activities as PayoutActivityItem[];
+      expect(activities).toHaveLength(1);
+      expect(activities[0]?.mode).toBe("simulated");
+      expect(activities[0]?.draftId).toBe(draft.id);
+    });
   });
 });

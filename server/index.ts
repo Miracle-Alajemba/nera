@@ -20,6 +20,7 @@ import type {
 import {
   deriveAuthorizedSessionPermissions,
   executeOnchainPayout,
+  getPublicReadinessStatus,
   getWalletAndIdentityStatus,
   grantOnchainSession,
   prepareNeraPayoutSession,
@@ -180,14 +181,28 @@ app.get("/api/status", async (req: AuthenticatedRequest, res) => {
     });
     return;
   }
-  const ownerScope = req.ownerAuth?.ownerAddress ?? DEMO_SANDBOX_OWNER;
+
+  // Unauthenticated callers in Demo mode receive only non-sensitive app readiness
+  // and an empty activities list; never expose stored recipient, wallet, or tx data.
+  if (!req.ownerAuth) {
+    const publicStatus = getPublicReadinessStatus("demo");
+    res.json({
+      mode: "demo",
+      ownerAddress: null,
+      ...publicStatus,
+      activities: [],
+    });
+    return;
+  }
+
+  const ownerScope = req.ownerAuth.ownerAddress;
   const [status, activities] = await Promise.all([
     getWalletAndIdentityStatus(mode, ownerScope),
     listTenantActivities(ownerScope),
   ]);
   res.json({
     mode,
-    ownerAddress: req.ownerAuth?.ownerAddress ?? null,
+    ownerAddress: ownerScope,
     ...status,
     activities,
   });
@@ -453,8 +468,10 @@ app.post("/api/payout/execute", async (req: AuthenticatedRequest, res) => {
   if (duplicate) {
     res.status(409).json({
       ok: false,
-      error: `Duplicate payout prevented: already recorded with status "${duplicate.status}" (${duplicate.id}).`,
-      item: duplicate,
+      error: req.ownerAuth
+        ? `Duplicate payout prevented: already recorded with status "${duplicate.status}" (${duplicate.id}).`
+        : "Duplicate payout prevented for this idempotency key.",
+      ...(req.ownerAuth ? { item: duplicate } : {}),
     });
     return;
   }
@@ -478,17 +495,21 @@ app.post("/api/payout/execute", async (req: AuthenticatedRequest, res) => {
     if (duplicateAfterLock) {
       res.status(409).json({
         ok: false,
-        error: `Duplicate payout prevented: already recorded with status "${duplicateAfterLock.status}" (${duplicateAfterLock.id}).`,
-        item: duplicateAfterLock,
+        error: req.ownerAuth
+          ? `Duplicate payout prevented: already recorded with status "${duplicateAfterLock.status}" (${duplicateAfterLock.id}).`
+          : "Duplicate payout prevented for this idempotency key.",
+        ...(req.ownerAuth ? { item: duplicateAfterLock } : {}),
       });
       return;
     }
 
     const corridor = getCorridorConfig(mode, draft.destinationCurrency);
-    const [walletStatus, scopedSession] = await Promise.all([
-      getWalletAndIdentityStatus(mode, ownerScope),
-      getTenantSession(ownerScope),
-    ]);
+    const [walletStatus, scopedSession] = req.ownerAuth
+      ? await Promise.all([
+          getWalletAndIdentityStatus(mode, ownerScope),
+          getTenantSession(ownerScope),
+        ])
+      : [getPublicReadinessStatus("demo"), null];
 
     // Never trust browser-supplied permission booleans, caps, or allowlists on live networks.
     // Derive every execution permission strictly from the server's persisted Altana session grant.
@@ -601,7 +622,12 @@ app.post("/api/payout/execute", async (req: AuthenticatedRequest, res) => {
         createdAt: new Date().toISOString(),
       };
       const activities = await appendTenantActivity(ownerScope, simulatedItem);
-      res.json({ ok: true, simulated: true, item: simulatedItem, activities });
+      res.json({
+        ok: true,
+        simulated: true,
+        item: simulatedItem,
+        activities: req.ownerAuth ? activities : [simulatedItem],
+      });
       return;
     }
 
