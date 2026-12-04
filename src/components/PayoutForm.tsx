@@ -33,6 +33,15 @@ const ALL_CURRENCIES: CorridorCurrencyCode[] = [
   "wCOP",
 ];
 
+const CURRENCY_BADGES: Record<CorridorCurrencyCode, { flag: string; short: string }> = {
+  cNGN: { flag: "🇳🇬", short: "NGN" },
+  IDRX: { flag: "🇮🇩", short: "IDR" },
+  wBRL: { flag: "🇧🇷", short: "BRL" },
+  wARS: { flag: "🇦🇷", short: "ARS" },
+  wMXN: { flag: "🇲🇽", short: "MXN" },
+  wCOP: { flag: "🇨🇴", short: "COP" },
+};
+
 export function PayoutForm({
   mode,
   draft,
@@ -191,9 +200,10 @@ export function PayoutForm({
           >
             {ALL_CURRENCIES.map((code) => {
               const meta = CELO_LOCAL_STABLES[code];
+              const badge = CURRENCY_BADGES[code];
               return (
                 <option key={code} value={code}>
-                  {code} — {meta.name}
+                  {badge.flag} {code} — {meta.name}
                 </option>
               );
             })}
@@ -216,11 +226,30 @@ export function PayoutForm({
       {/* Live Textile FX Estimate / Firm Quote */}
       <div className="quote-box" aria-live="polite">
         <div className="quote-main">
-          <div>
-            <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginBottom: 2 }}>
-              Expected local payout ({corridor.chainName})
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span
+              aria-hidden="true"
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: "999px",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                background: "var(--bg-subtle)",
+                border: "1px solid var(--border-subtle)",
+                fontSize: "1.1rem",
+                flexShrink: 0,
+              }}
+            >
+              {CURRENCY_BADGES[draft.destinationCurrency].flag}
+            </span>
+            <div>
+              <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginBottom: 2 }}>
+                Expected local payout ({corridor.chainName})
+              </div>
+              <div className="quote-payout">{expectedLocal}</div>
             </div>
-            <div className="quote-payout">{expectedLocal}</div>
           </div>
           <span className={`pill ${quoteBadge.cls}`}>{quoteBadge.label}</span>
         </div>
