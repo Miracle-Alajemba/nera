@@ -272,6 +272,39 @@ export function PayoutForm({
             : quote?.note ?? "Enter a valid amount to fetch a live preview."}
         </div>
 
+        {hasValidQuoteAmounts && Number(draft.amountUsdt) > 0 && (
+          <div
+            data-testid="fx-savings-benchmark"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              padding: "8px 10px",
+              borderRadius: 8,
+              background: "var(--bg-subtle)",
+              fontSize: "0.76rem",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <span>
+              <strong>Textile FX vs. Bank Wire benchmark:</strong>{" "}
+              <span className="mono">
+                {((Number(draft.amountUsdt) * corridor.feeBps) / 10_000).toFixed(4)} USD₮
+              </span>{" "}
+              ({corridor.feeBps} bps, ~seconds) vs. ~
+              <span className="mono">
+                ${(Number(draft.amountUsdt) * 0.04 + 15).toFixed(2)}
+              </span>{" "}
+              (est. 4% spread + $15 wire, 2–5 days)
+            </span>
+            <span className="pill pill-mint">
+              Est. ~${Math.max(0, Number(draft.amountUsdt) * 0.04 + 15 - (Number(draft.amountUsdt) * corridor.feeBps) / 10_000).toFixed(2)} saved
+            </span>
+          </div>
+        )}
+
         {mode !== "demo" && quote?.mode !== "firm_quote" && (
           <div style={{ fontSize: "0.78rem", color: "var(--accent-amber)", fontWeight: 600 }}>
             Indicative previews cannot be executed onchain. Click “Lock Firm Quote” when ready to

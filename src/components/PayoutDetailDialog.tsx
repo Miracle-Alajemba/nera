@@ -1,6 +1,38 @@
 import { useEffect, useRef } from "react";
-import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Info, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Download, ExternalLink, Info, X, XCircle } from "lucide-react";
 import type { PayoutActivityItem } from "../../shared/types.js";
+
+export function buildPayoutReceiptPayload(item: PayoutActivityItem) {
+  return {
+    receiptVersion: "1.0",
+    generatedAt: new Date().toISOString(),
+    simulated: item.mode === "simulated",
+    payoutId: item.id,
+    idempotencyKey: item.idempotencyKey ?? null,
+    mode: item.mode,
+    status: item.status,
+    recipientName: item.recipientName,
+    recipientWallet: item.recipientWallet,
+    sellAmount: `${item.sellAmountDisplay} ${item.sellSymbol}`,
+    buyAmount: `${item.buyAmountDisplay} ${item.buySymbol}`,
+    fee: item.feeDisplay,
+    exchangeRate: item.rateDisplay,
+    memo: item.note ?? null,
+    quoteType: item.quoteType ?? null,
+    rfqId: item.rfqId ?? null,
+    networkName: item.networkName ?? null,
+    chainId: item.chainId ?? null,
+    settlementContract: item.settlementContract ?? null,
+    sessionStatusAtExecution: item.sessionStatusAtExecution ?? null,
+    txHash: item.txHash ?? null,
+    explorerUrl: item.explorerUrl ?? null,
+    callsId: item.callsId ?? null,
+    attributionVerified: item.attributionVerified ?? false,
+    attributionCodes: item.attributionCodes ?? [],
+    createdAt: item.createdAt,
+    timeline: buildPayoutTimeline(item),
+  };
+}
 
 interface PayoutDetailDialogProps {
   item: PayoutActivityItem | null;
@@ -322,7 +354,28 @@ export function PayoutDetailDialog({ item, onClose }: PayoutDetailDialogProps) {
           ))}
         </div>
 
-        <div className="btn-row" style={{ justifyContent: "flex-end" }}>
+        <div className="btn-row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              const payload = buildPayoutReceiptPayload(item);
+              const blob = new Blob([JSON.stringify(payload, null, 2)], {
+                type: "application/json",
+              });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = `nera-receipt-${item.id}.json`;
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+              URL.revokeObjectURL(url);
+            }}
+          >
+            <Download size={15} aria-hidden="true" />
+            <span>Download Receipt</span>
+          </button>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Close details
           </button>
