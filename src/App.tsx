@@ -308,6 +308,7 @@ export function App() {
     try {
       await logoutOwnerSession();
       setAuthenticatedOwnerAddress(null);
+      setActivities([]);
       await refreshStatus();
     } finally {
       setAuthBusy(false);
@@ -418,7 +419,11 @@ export function App() {
       const data = await fetchStatus(mode);
       setSession(data.session);
       setIdentity(data.identity);
-      setActivities(data.activities);
+      // Unauthenticated Demo /api/status intentionally returns activities: [] for privacy;
+      // preserve in-tab Demo payouts until the user signs in or signs out.
+      if (data.ownerAddress) {
+        setActivities(data.activities);
+      }
       setBackendDisconnected(false);
     } catch {
       setBackendDisconnected(true);
@@ -583,7 +588,11 @@ export function App() {
         setExecuteError(res.error);
         await refreshStatus();
       } else {
-        setActivities(res.activities);
+        setActivities((prev) =>
+          authenticatedOwnerAddress
+            ? res.activities
+            : [res.item, ...prev.filter((a) => a.id !== res.item.id)],
+        );
         setLastPayoutResult(res.item);
         setReviewOpen(false);
         setDraft((prev) => ({
