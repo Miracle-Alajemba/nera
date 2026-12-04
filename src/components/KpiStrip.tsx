@@ -39,6 +39,10 @@ export function KpiStrip({
         ? "pill-rose"
         : "pill-muted";
 
+  const formattedLocalCap = Number.isFinite(Number(permissions.spendCapLocal))
+    ? Number(permissions.spendCapLocal).toLocaleString("en-US")
+    : permissions.spendCapLocal;
+
   return (
     <section className="kpi-grid" aria-label="Key payout metrics">
       <div className="card kpi-card">
@@ -48,7 +52,7 @@ export function KpiStrip({
         </div>
         <div className="kpi-value">{permissions.spendCapUsdt || "0"} USD₮ / day</div>
         <div className="kpi-foot">
-          Local payout cap: {permissions.spendCapLocal} · {permissions.expiryHours}h window
+          Local payout cap: {formattedLocalCap} · {permissions.expiryHours}h window
         </div>
       </div>
 
@@ -76,7 +80,9 @@ export function KpiStrip({
         <div className="kpi-foot">
           {session.walletAddress
             ? `${session.walletAddress.slice(0, 8)}...${session.walletAddress.slice(-6)}`
-            : "Configure ALTANA_ADMIN_PRIVATE_KEY in .env for wallet execution"}
+            : mode === "demo"
+              ? "Simulated policy caps · no onchain transaction"
+              : "Authorize an Altana session in Agent Permissions"}
         </div>
       </div>
     </section>

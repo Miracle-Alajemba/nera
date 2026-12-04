@@ -43,8 +43,8 @@ export function PayoutAssistantCard({
             Describe a payout
           </h2>
           <p className="card-desc">
-            Describe a freelancer payout in plain language to prepare a draft for your review. No
-            AI model key is configured, so this uses a deterministic Demo Sandbox parser.
+            Describe a freelancer payout in plain language to auto-fill the form below for your
+            explicit review. Uses Nera’s deterministic Demo Sandbox parser (no AI key required).
           </p>
         </div>
         <span className="pill pill-amber">Deterministic Demo Parser</span>
