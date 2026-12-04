@@ -848,15 +848,29 @@ export function App() {
                 />
 
                 {lastPayoutResult?.mode === "simulated" && (
-                  <div className="notice-banner" role="status">
-                    <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
-                    <div>
-                      <strong>Simulated Demo Payout Recorded ({lastPayoutResult.id}):</strong>{" "}
-                      {lastPayoutResult.sellAmountDisplay} {lastPayoutResult.sellSymbol} →{" "}
-                      {lastPayoutResult.buyAmountDisplay} {lastPayoutResult.buySymbol} for{" "}
-                      {lastPayoutResult.recipientName}. No real funds moved and no transaction was
-                      broadcast.
+                  <div
+                    className="notice-banner"
+                    role="status"
+                    style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}
+                  >
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: 10, flex: "1 1 260px" }}>
+                      <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+                      <div>
+                        <strong>Simulated Demo Payout Recorded ({lastPayoutResult.id}):</strong>{" "}
+                        {lastPayoutResult.sellAmountDisplay} {lastPayoutResult.sellSymbol} →{" "}
+                        {lastPayoutResult.buyAmountDisplay} {lastPayoutResult.buySymbol} for{" "}
+                        {lastPayoutResult.recipientName}. No real funds moved and no transaction was
+                        broadcast.
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ whiteSpace: "nowrap" }}
+                      onClick={() => navigate("desk", "activity")}
+                    >
+                      View in Activity &amp; Ledger
+                    </button>
                   </div>
                 )}
               </div>
