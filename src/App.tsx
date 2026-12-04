@@ -160,8 +160,8 @@ export function App() {
     });
   }, []);
 
-  const [draft, setDraft] = useState<PayoutDraft>({
-    id: "draft_1",
+  const [draft, setDraft] = useState<PayoutDraft>(() => ({
+    id: `draft_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`,
     recipientName: "",
     recipientWallet: "",
     outsideTeamConfirmed: false,
@@ -170,7 +170,7 @@ export function App() {
     destinationCurrency: "cNGN",
     note: "",
     createdAt: new Date().toISOString(),
-  });
+  }));
 
   const corridor = useMemo(
     () => getCorridorConfig(mode === "demo" ? "celo-mainnet" : mode, draft.destinationCurrency),
