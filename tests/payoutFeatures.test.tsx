@@ -4,6 +4,7 @@ import { getCorridorConfig, parseTokenAmount } from "../shared/corridors.js";
 import type { PayoutActivityItem, PayoutDraft, QuoteResult } from "../shared/types.js";
 import { PayoutDetailDialog, buildPayoutReceiptPayload } from "../src/components/PayoutDetailDialog.js";
 import { PayoutForm } from "../src/components/PayoutForm.js";
+import { buildPayoutReceiptPdf } from "../src/lib/pdfReceipt.js";
 
 describe("PayoutForm FX benchmark & PayoutDetailDialog receipt export", () => {
   it("renders Textile FX vs. Bank Wire benchmark savings in PayoutForm", () => {
@@ -93,6 +94,11 @@ describe("PayoutForm FX benchmark & PayoutDetailDialog receipt export", () => {
     const html = renderToStaticMarkup(
       <PayoutDetailDialog item={simulatedItem} onClose={() => undefined} />,
     );
-    expect(html).toContain("Download Receipt");
+    expect(html).toContain("Download Receipt (PDF)");
+
+    const pdfText = new TextDecoder().decode(buildPayoutReceiptPdf(receipt));
+    expect(pdfText.startsWith("%PDF-1.4")).toBe(true);
+    expect(pdfText).toContain("NERA CROSS-BORDER PAYOUT RECEIPT");
+    expect(pdfText.trimEnd().endsWith("%%EOF")).toBe(true);
   });
 });

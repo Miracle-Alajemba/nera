@@ -36,118 +36,94 @@ export function PayoutAssistantCard({
   const blockedChecks = policy.checks.filter((c) => !c.passed);
 
   return (
-    <section className="card" aria-labelledby="assistant-heading">
-      <div className="card-header">
+    <section className="card payout-assistant-card" aria-labelledby="assistant-heading">
+      <div className="card-header payout-desk-header">
         <div>
+          <div className="payout-kicker">AI Payout Copilot</div>
           <h2 id="assistant-heading" className="card-title">
-            Describe a payout
+            Describe a Payout
           </h2>
           <p className="card-desc">
-            Describe a freelancer payout in plain language to auto-fill the form below for your
-            explicit review. Uses Nera’s deterministic Demo Sandbox parser (no AI key required).
+            Enter a plain-language instruction to pre-fill the settlement desk below for your explicit review.
           </p>
         </div>
-        <span className="pill pill-amber">Deterministic Demo Parser</span>
+        <span className="pill pill-amber">Demo Sandbox · Safe Parser</span>
       </div>
 
-      <div className="field">
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 8,
-            flexWrap: "wrap",
-          }}
-        >
-          <label htmlFor="payout-instruction">Payout description</label>
+      <div className="payout-step-block">
+        <div className="field">
+          <div className="payout-assistant-label-row">
+            <label htmlFor="payout-instruction">Natural-language instruction</label>
+            <button
+              type="button"
+              className="btn btn-secondary payout-example-btn"
+              onClick={() => setInstruction(EXAMPLE_INSTRUCTION)}
+            >
+              Try example
+            </button>
+          </div>
+          <textarea
+            id="payout-instruction"
+            className="input payout-assistant-textarea"
+            rows={2}
+            placeholder={EXAMPLE_INSTRUCTION}
+            value={instruction}
+            onChange={(e) => setInstruction(e.target.value)}
+          />
+        </div>
+
+        {mode !== "demo" && (
+          <div className="notice-banner" style={{ marginTop: 2 }}>
+            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>
+              Switch to <strong>Demo Sandbox</strong> to prepare payouts using natural language.
+            </span>
+          </div>
+        )}
+
+        <div className="payout-assistant-footer">
+          <span className="payout-assistant-hint">
+            No funds move until you review and approve the draft.
+          </span>
           <button
             type="button"
             className="btn btn-secondary"
-            style={{ padding: "4px 10px", fontSize: "0.75rem" }}
-            onClick={() => setInstruction(EXAMPLE_INSTRUCTION)}
+            disabled={mode !== "demo" || busy || !instruction.trim()}
+            onClick={() => onPrepareProposal(instruction)}
           >
-            Fill example
+            <Sparkles size={15} />
+            <span>{busy ? "Preparing Draft..." : "Generate Draft"}</span>
           </button>
         </div>
-        <textarea
-          id="payout-instruction"
-          className="input"
-          rows={2}
-          style={{ resize: "vertical", minHeight: 62 }}
-          placeholder={EXAMPLE_INSTRUCTION}
-          value={instruction}
-          onChange={(e) => setInstruction(e.target.value)}
-        />
-      </div>
-
-      {mode !== "demo" && (
-        <div className="notice-banner" style={{ marginTop: 10 }}>
-          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-          <span>
-            Switch to <strong>Demo Sandbox</strong> to use the assisted payout preparation flow.
-          </span>
-        </div>
-      )}
-
-      <div className="btn-row" style={{ marginTop: 12 }}>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={mode !== "demo" || busy || !instruction.trim()}
-          onClick={() => onPrepareProposal(instruction)}
-        >
-          <Sparkles size={15} />
-          <span>{busy ? "Preparing draft..." : "Prepare Proposed Draft"}</span>
-        </button>
       </div>
 
       {error && <div className="error-box">{error}</div>}
 
       {proposal && (
-        <div
-          style={{
-            marginTop: 14,
-            padding: 14,
-            borderRadius: 12,
-            background: "var(--bg-subtle)",
-            border: "1px solid var(--border-card)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-              flexWrap: "wrap",
-            }}
-          >
-            <strong style={{ fontSize: "0.86rem", display: "inline-flex", gap: 6, alignItems: "center" }}>
-              <FileText size={15} />
-              Proposed payout values (not yet executed)
+        <div className="payout-proposal-card">
+          <div className="payout-proposal-header">
+            <strong className="payout-proposal-title">
+              <FileText size={15} aria-hidden="true" />
+              <span>Extracted Payout Draft (Not Yet Executed)</span>
             </strong>
             <span className={`pill ${appliedToForm ? "pill-mint" : "pill-amber"}`}>
-              {appliedToForm ? "Applied to Payout Form" : "Awaiting Owner Confirmation"}
+              {appliedToForm ? "Applied to Settlement Desk" : "Pending Your Confirmation"}
             </span>
           </div>
 
-          <div className="kv-list" style={{ background: "var(--bg-card)", borderRadius: 10, padding: "4px 12px" }}>
+          <div className="kv-list payout-proposal-kv">
             <div className="kv-row">
-              <span className="kv-key">Freelancer name</span>
+              <span className="kv-key">Recipient</span>
               <span className="kv-val">{proposal.proposedDraft.recipientName || "Missing"}</span>
             </div>
             <div className="kv-row">
-              <span className="kv-key">Recipient wallet</span>
+              <span className="kv-key">Destination wallet</span>
               <span className="kv-val mono" style={{ fontSize: "0.76rem" }}>
-                {proposal.proposedDraft.recipientWallet || "Missing — enter in form"}
+                {proposal.proposedDraft.recipientWallet || "Missing — enter below"}
               </span>
             </div>
             <div className="kv-row">
-              <span className="kv-key">Amount</span>
+              <span className="kv-key">Send amount</span>
               <span className="kv-val">
                 {proposal.proposedDraft.amountUsdt
                   ? `${proposal.proposedDraft.amountUsdt} USD₮`
@@ -162,22 +138,22 @@ export function PayoutAssistantCard({
             </div>
             {proposal.proposedDraft.note && (
               <div className="kv-row">
-                <span className="kv-key">Memo</span>
+                <span className="kv-key">Reference memo</span>
                 <span className="kv-val">{proposal.proposedDraft.note}</span>
               </div>
             )}
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "0.81rem", color: "var(--text-secondary)" }}>
+          <div className="payout-proposal-summary">
             {proposal.plainLanguageSummary.map((line) => (
               <div key={line}>• {line}</div>
             ))}
           </div>
 
           {appliedToForm && blockedChecks.length > 0 && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--text-muted)" }}>
-                CHECKS REQUIRING YOUR ACTION BEFORE APPROVAL
+            <div className="payout-proposal-checks">
+              <div className="payout-proposal-checks-title">
+                Action Required Before Approval
               </div>
               {blockedChecks.map((check) => (
                 <div key={check.id} className="check-item fail">
@@ -195,9 +171,9 @@ export function PayoutAssistantCard({
             <div className="check-item">
               <CheckCircle2 size={15} color="var(--accent-evergreen)" style={{ flexShrink: 0, marginTop: 1 }} />
               <div>
-                <div style={{ fontWeight: 600 }}>All deterministic checks passed</div>
+                <div style={{ fontWeight: 600 }}>All policy checks passed</div>
                 <div style={{ fontSize: "0.77rem" }}>
-                  Indicative Textile FX preview is ready. Open Review &amp; Approval to confirm and
+                  Indicative Textile FX preview is ready. Click Review &amp; Approve to confirm and
                   record a simulated Demo payout (no funds move).
                 </div>
               </div>
@@ -207,11 +183,11 @@ export function PayoutAssistantCard({
           <div className="btn-row" style={{ marginTop: 2 }}>
             {!appliedToForm ? (
               <button type="button" className="btn btn-primary" onClick={onApplyProposal}>
-                Apply Proposal to Payout Form
+                Apply to Settlement Desk
               </button>
             ) : (
               <button type="button" className="btn btn-primary" onClick={onOpenReview}>
-                Open Review &amp; Approval
+                Review &amp; Approve
               </button>
             )}
             <button type="button" className="btn btn-secondary" onClick={onDiscardProposal}>

@@ -199,7 +199,6 @@ export function Sidebar({
               onChange={(e) => onChangeMode(e.target.value as NetworkMode)}
             >
               <option value="demo">Demo Sandbox (Simulated)</option>
-              <option value="bsc-testnet">BNB Testnet (97 · Textile + Altana)</option>
               <option value="celo-mainnet">Celo Mainnet (42220 · Production)</option>
             </select>
 

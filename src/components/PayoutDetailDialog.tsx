@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { AlertTriangle, CheckCircle2, Clock, Download, ExternalLink, Info, X, XCircle } from "lucide-react";
 import type { PayoutActivityItem } from "../../shared/types.js";
+import { buildPayoutReceiptPdf } from "../lib/pdfReceipt.js";
 
 export function buildPayoutReceiptPayload(item: PayoutActivityItem) {
   return {
@@ -360,13 +361,14 @@ export function PayoutDetailDialog({ item, onClose }: PayoutDetailDialogProps) {
             className="btn btn-secondary"
             onClick={() => {
               const payload = buildPayoutReceiptPayload(item);
-              const blob = new Blob([JSON.stringify(payload, null, 2)], {
-                type: "application/json",
+              const pdfBytes = buildPayoutReceiptPdf(payload);
+              const blob = new Blob([pdfBytes], {
+                type: "application/pdf",
               });
               const url = URL.createObjectURL(blob);
               const link = document.createElement("a");
               link.href = url;
-              link.download = `nera-receipt-${item.id}.json`;
+              link.download = `nera-receipt-${item.id}.pdf`;
               document.body.appendChild(link);
               link.click();
               document.body.removeChild(link);
@@ -374,7 +376,7 @@ export function PayoutDetailDialog({ item, onClose }: PayoutDetailDialogProps) {
             }}
           >
             <Download size={15} aria-hidden="true" />
-            <span>Download Receipt</span>
+            <span>Download Receipt (PDF)</span>
           </button>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Close details

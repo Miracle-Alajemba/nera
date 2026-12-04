@@ -1387,10 +1387,10 @@ textarea:focus-visible {
   max-width: 1240px;
   width: 100%;
   margin: 0 auto;
-  padding: 28px;
+  padding: 18px 22px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
 }
 
 .page-header {
@@ -1398,18 +1398,18 @@ textarea:focus-visible {
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-end;
-  gap: 14px;
+  gap: 10px;
 }
 
 .page-title {
-  font-size: 1.75rem;
+  font-size: 1.5rem;
   font-weight: 800;
   color: var(--text-primary);
 }
 
 .page-subtitle {
-  margin: 4px 0 0;
-  font-size: 0.94rem;
+  margin: 2px 0 0;
+  font-size: 0.88rem;
   color: var(--text-secondary);
 }
 
@@ -1417,14 +1417,14 @@ textarea:focus-visible {
 .notice-banner {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 13px 16px;
-  border-radius: 14px;
+  gap: 10px;
+  padding: 9px 13px;
+  border-radius: 12px;
   border: 1px solid var(--border-amber);
   background: var(--bg-amber-soft);
   color: var(--text-banner-amber);
-  font-size: 0.87rem;
-  line-height: 1.45;
+  font-size: 0.83rem;
+  line-height: 1.4;
 }
 
 .notice-banner.live {
@@ -1472,22 +1472,22 @@ textarea:focus-visible {
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
 }
 
 .card {
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: 16px;
+  border-radius: 14px;
   box-shadow: var(--shadow-card);
-  padding: 20px;
+  padding: 15px 16px;
 }
 
 .kpi-card {
-  padding: 16px 18px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .kpi-label {
@@ -1515,23 +1515,23 @@ textarea:focus-visible {
 /* Two-column Desktop Layout */
 .desk-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.34fr) minmax(0, 0.94fr);
-  gap: 20px;
+  grid-template-columns: minmax(0, 1.38fr) minmax(0, 0.92fr);
+  gap: 14px;
   align-items: start;
 }
 
 .col-stack {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
 }
 
 .card-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 10px;
+  margin-bottom: 10px;
 }
 
 .card-title {
@@ -1558,13 +1558,13 @@ textarea:focus-visible {
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 10px;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .field-full {
@@ -1572,7 +1572,7 @@ textarea:focus-visible {
 }
 
 .field label {
-  font-size: 0.81rem;
+  font-size: 0.79rem;
   font-weight: 600;
   color: var(--text-secondary);
 }
@@ -1580,12 +1580,12 @@ textarea:focus-visible {
 .input,
 .select {
   width: 100%;
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: 8px 11px;
+  border-radius: 9px;
   border: 1px solid var(--border-strong);
   background: var(--bg-input);
   color: var(--text-primary);
-  font-size: 0.92rem;
+  font-size: 0.88rem;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -1632,7 +1632,7 @@ textarea:focus-visible {
 
 .quote-payout {
   font-family: var(--font-display);
-  font-size: 1.45rem;
+  font-size: 1.3rem;
   font-weight: 800;
   color: var(--accent-evergreen);
 }
@@ -1650,6 +1650,382 @@ textarea:focus-visible {
   color: var(--text-muted);
   display: block;
   margin-bottom: 2px;
+}
+
+/* Redesigned Payout Desk */
+.payout-desk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.payout-desk-header {
+  margin-bottom: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.payout-kicker {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-evergreen);
+  margin-bottom: 2px;
+}
+
+.payout-step-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--bg-surface-soft);
+  border: 1px solid var(--border-subtle);
+}
+
+.payout-step-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.payout-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: var(--bg-mint-soft);
+  color: var(--text-banner-mint);
+  border: 1px solid var(--border-mint);
+  flex-shrink: 0;
+}
+
+.payout-step-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.payout-step-sub {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.beneficiary-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.beneficiary-select {
+  flex: 1 1 220px;
+  font-size: 0.82rem;
+  padding: 7px 10px;
+}
+
+.beneficiary-btn {
+  padding: 7px 10px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.payout-attestation-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+}
+
+.payout-attestation-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 1px;
+}
+
+.input-with-unit {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-with-unit .input {
+  padding-right: 64px;
+}
+
+.input-unit {
+  position: absolute;
+  right: 12px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  pointer-events: none;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.payout-quote-card {
+  margin-top: 0;
+  padding: 11px 13px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  gap: 8px;
+}
+
+.payout-quote-hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.payout-currency-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-card);
+  font-size: 1.05rem;
+  flex-shrink: 0;
+}
+
+.payout-quote-caption {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin-bottom: 1px;
+}
+
+.payout-meta-cards {
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.payout-meta-cell {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-surface-soft);
+  border: 1px solid var(--border-subtle);
+}
+
+.payout-meta-val {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.payout-quote-footnote {
+  font-size: 0.77rem;
+  color: var(--text-secondary);
+}
+
+.payout-benchmark-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-mint-soft);
+  border: 1px solid var(--border-mint);
+  font-size: 0.77rem;
+  color: var(--text-banner-mint);
+}
+
+.payout-benchmark-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: 1 1 260px;
+}
+
+.payout-benchmark-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.payout-firm-callout {
+  font-size: 0.78rem;
+  color: var(--text-banner-amber);
+  background: var(--bg-amber-soft);
+  border: 1px solid var(--border-amber);
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.payout-action-bar {
+  margin-top: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.payout-action-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.payout-primary-cta {
+  min-width: 168px;
+}
+
+/* Redesigned AI Payout Copilot ("Describe a Payout") */
+.payout-assistant-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.payout-assistant-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.payout-example-btn {
+  padding: 3px 9px;
+  font-size: 0.74rem;
+}
+
+.payout-assistant-textarea {
+  resize: vertical;
+  min-height: 50px;
+  line-height: 1.4;
+}
+
+.payout-assistant-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.payout-assistant-hint {
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+
+.payout-proposal-card {
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.payout-proposal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.payout-proposal-title {
+  font-size: 0.87rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+}
+
+.payout-proposal-kv {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 4px 12px;
+}
+
+.payout-proposal-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.81rem;
+  color: var(--text-secondary);
+}
+
+.payout-proposal-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.payout-proposal-checks-title {
+  font-size: 0.73rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* Redesigned Desk Summary & Safety Card */
+.desk-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  position: sticky;
+  top: 72px;
+}
+
+.desk-summary-section-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.desk-summary-kv {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 2px 10px;
+}
+
+.desk-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.desk-nav-btn {
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 11px;
+}
+
+.desk-nav-btn-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 /* Buttons */
