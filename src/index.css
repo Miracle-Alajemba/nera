@@ -2028,6 +2028,209 @@ textarea:focus-visible {
   gap: 8px;
 }
 
+/* Exact Local Amount Toggle */
+.amount-mode-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.amount-mode-toggle {
+  display: inline-flex;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-card);
+  padding: 2px;
+  gap: 2px;
+}
+
+.amount-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.amount-mode-btn.active {
+  background: var(--bg-card);
+  color: var(--accent-evergreen);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.amount-mode-hint {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* Batch / CSV Payout Queue */
+.batch-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.batch-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.batch-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.batch-title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.batch-sub {
+  margin: 1px 0 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.batch-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.batch-toggle-btn {
+  padding: 6px 10px;
+  font-size: 0.77rem;
+}
+
+.batch-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.batch-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.batch-tool-btn {
+  padding: 5px 10px;
+  font-size: 0.76rem;
+}
+
+.batch-textarea {
+  font-size: 0.77rem;
+  min-height: 68px;
+  resize: vertical;
+  line-height: 1.4;
+}
+
+.batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.batch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-surface-soft);
+  border: 1px solid var(--border-subtle);
+}
+
+.batch-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.batch-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+}
+
+.batch-row-amt {
+  color: var(--accent-evergreen);
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+
+.batch-row-meta {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.batch-row-err {
+  font-size: 0.73rem;
+  color: var(--accent-rose);
+  font-weight: 600;
+}
+
+.batch-row-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* Payout Desk View Tabs */
+.desk-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-card);
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
+.desk-tab-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.desk-tab-btn:hover {
+  color: var(--text-primary);
+}
+
+.desk-tab-btn.active {
+  background: var(--bg-card);
+  color: var(--accent-evergreen);
+  box-shadow: 0 1px 3px rgba(15, 36, 29, 0.08);
+}
+
 /* Buttons */
 .btn-row {
   display: flex;

@@ -100,6 +100,8 @@ export function PayoutForm({
   const [beneficiaries, setBeneficiaries] = useState<SavedBeneficiary[]>(() =>
     loadSavedBeneficiaries(),
   );
+  const [amountMode, setAmountMode] = useState<"send" | "receive">("send");
+  const [targetLocalAmount, setTargetLocalAmount] = useState("");
 
   const normalizedWallet = draft.recipientWallet.trim().toLowerCase();
   const matchedBeneficiary = beneficiaries.find(
@@ -164,6 +166,39 @@ export function PayoutForm({
 
   const hasValidQuoteAmounts =
     quote?.mode === "live_preview" || quote?.mode === "firm_quote";
+
+  const rateLocalPerUsdt = (() => {
+    if (!hasValidQuoteAmounts || quote.sellAmountAtomic === "0" || quote.buyAmountAtomic === "0") {
+      return null;
+    }
+    const sellFloat = Number(quote.sellAmountAtomic) / 10 ** quote.sellDecimals;
+    const buyFloat = Number(quote.buyAmountAtomic) / 10 ** quote.buyDecimals;
+    if (!Number.isFinite(sellFloat) || !Number.isFinite(buyFloat) || sellFloat <= 0 || buyFloat <= 0) {
+      return null;
+    }
+    return buyFloat / sellFloat;
+  })();
+
+  const handleToggleAmountMode = (nextMode: "send" | "receive") => {
+    setAmountMode(nextMode);
+    if (nextMode === "receive") {
+      const currentUsdt = Number(draft.amountUsdt);
+      if (rateLocalPerUsdt && Number.isFinite(currentUsdt) && currentUsdt > 0) {
+        setTargetLocalAmount((currentUsdt * rateLocalPerUsdt).toFixed(2));
+      } else {
+        setTargetLocalAmount("");
+      }
+    }
+  };
+
+  const handleLocalAmountChange = (rawVal: string) => {
+    setTargetLocalAmount(rawVal);
+    const parsed = Number(rawVal);
+    if (rateLocalPerUsdt && Number.isFinite(parsed) && parsed > 0) {
+      const neededUsdt = (parsed / rateLocalPerUsdt).toFixed(4);
+      onChangeDraft({ ...draft, amountUsdt: neededUsdt });
+    }
+  };
 
   const sendAmountFormatted =
     hasValidQuoteAmounts && quote.sellAmountAtomic !== "0"
@@ -329,19 +364,64 @@ export function PayoutForm({
 
         <div className="form-grid">
           <div className="field">
-            <label htmlFor="amount-usdt">Send amount</label>
-            <div className="input-with-unit">
-              <input
-                id="amount-usdt"
-                className="input mono"
-                type="number"
-                min="0.01"
-                step="0.01"
-                value={draft.amountUsdt}
-                onChange={(e) => onChangeDraft({ ...draft, amountUsdt: e.target.value })}
-              />
-              <span className="input-unit mono">USD₮</span>
+            <div className="amount-mode-header">
+              <label htmlFor={amountMode === "send" ? "amount-usdt" : "amount-local"}>
+                {amountMode === "send"
+                  ? "Send amount"
+                  : `Recipient gets (${draft.destinationCurrency})`}
+              </label>
+              <div className="amount-mode-toggle" role="group" aria-label="Amount input mode">
+                <button
+                  type="button"
+                  className={`amount-mode-btn ${amountMode === "send" ? "active" : ""}`}
+                  onClick={() => handleToggleAmountMode("send")}
+                >
+                  Send USD₮
+                </button>
+                <button
+                  type="button"
+                  className={`amount-mode-btn ${amountMode === "receive" ? "active" : ""}`}
+                  onClick={() => handleToggleAmountMode("receive")}
+                >
+                  Recipient Gets
+                </button>
+              </div>
             </div>
+            {amountMode === "send" ? (
+              <div className="input-with-unit">
+                <input
+                  id="amount-usdt"
+                  className="input mono"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={draft.amountUsdt}
+                  onChange={(e) => onChangeDraft({ ...draft, amountUsdt: e.target.value })}
+                />
+                <span className="input-unit mono">USD₮</span>
+              </div>
+            ) : (
+              <>
+                <div className="input-with-unit">
+                  <input
+                    id="amount-local"
+                    className="input mono"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="e.g. 50000"
+                    value={targetLocalAmount}
+                    onChange={(e) => handleLocalAmountChange(e.target.value)}
+                  />
+                  <span className="input-unit mono">{draft.destinationCurrency}</span>
+                </div>
+                <div className="amount-mode-hint mono">
+                  {rateLocalPerUsdt
+                    ? `≈ ${draft.amountUsdt || "0"} USD₮ needed at live FX rate`
+                    : "Enter a USD₮ amount first to fetch live FX rate"}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="field">

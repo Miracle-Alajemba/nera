@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { getCorridorConfig, parseTokenAmount } from "../shared/corridors.js";
 import type { PayoutActivityItem, PayoutDraft, QuoteResult } from "../shared/types.js";
+import { parseBatchCsv } from "../src/components/BatchPayoutPanel.js";
 import { PayoutDetailDialog, buildPayoutReceiptPayload } from "../src/components/PayoutDetailDialog.js";
 import { PayoutForm } from "../src/components/PayoutForm.js";
 import { buildPayoutReceiptPdf } from "../src/lib/pdfReceipt.js";
@@ -62,6 +63,23 @@ describe("PayoutForm FX benchmark & PayoutDetailDialog receipt export", () => {
     expect(html).toContain("0.0050 USD₮");
     expect(html).toContain("$16.00");
     expect(html).toContain("Est. ~$15.99 saved");
+    expect(html).toContain("Recipient Gets");
+  });
+
+  it("parses and validates Batch CSV rows for multi-recipient payouts", () => {
+    const rows = parseBatchCsv(
+      [
+        "name,wallet,amountUsdt,currency,note",
+        "Amara Okafor,0x1111111111111111111111111111111111111111,25,cNGN,Sprint 1",
+        "Invalid Row,not-a-wallet,0,cNGN,Bad",
+      ].join("\n"),
+      "demo",
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0].error).toBeNull();
+    expect(rows[0].recipientName).toBe("Amara Okafor");
+    expect(rows[0].destinationCurrency).toBe("cNGN");
+    expect(rows[1].error).toBe("Invalid 0x wallet address");
   });
 
   it("builds truthful receipt JSON and renders Download Receipt in PayoutDetailDialog", () => {

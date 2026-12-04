@@ -16,6 +16,7 @@ import type {
 } from "../shared/types.js";
 import { ActivityList } from "./components/ActivityList.js";
 import { AltanaPasskeyCard } from "./components/AltanaPasskeyCard.js";
+import { BatchPayoutPanel } from "./components/BatchPayoutPanel.js";
 import { DeskSummaryCard } from "./components/DeskSummaryCard.js";
 import { IdentityPanel } from "./components/IdentityPanel.js";
 import { KpiStrip } from "./components/KpiStrip.js";
@@ -137,6 +138,7 @@ export function App() {
   }, []);
 
   const [mode, setMode] = useState<NetworkMode>("demo");
+  const [deskTab, setDeskTab] = useState<"direct" | "copilot" | "batch">("direct");
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
 
   useEffect(() => {
@@ -817,44 +819,97 @@ export function App() {
           ) : (
             <div className="desk-grid">
               <div className="col-stack">
-                <PayoutAssistantCard
-                  mode={mode}
-                  busy={assistBusy}
-                  error={assistError}
-                  proposal={proposal}
-                  appliedToForm={proposalApplied}
-                  policy={policy}
-                  onPrepareProposal={(instruction) => void handlePrepareProposal(instruction)}
-                  onApplyProposal={handleApplyProposal}
-                  onDiscardProposal={handleDiscardProposal}
-                  onOpenReview={() => {
-                    setExecuteError(null);
-                    setReviewOpen(true);
-                  }}
-                />
+                <div className="desk-tabs" role="tablist" aria-label="Payout desk views">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={deskTab === "direct"}
+                    className={`desk-tab-btn ${deskTab === "direct" ? "active" : ""}`}
+                    onClick={() => setDeskTab("direct")}
+                  >
+                    Direct Payout
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={deskTab === "copilot"}
+                    className={`desk-tab-btn ${deskTab === "copilot" ? "active" : ""}`}
+                    onClick={() => setDeskTab("copilot")}
+                  >
+                    AI Copilot
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={deskTab === "batch"}
+                    className={`desk-tab-btn ${deskTab === "batch" ? "active" : ""}`}
+                    onClick={() => setDeskTab("batch")}
+                  >
+                    Batch CSV
+                  </button>
+                </div>
 
-                <PayoutForm
-                  mode={mode}
-                  draft={draft}
-                  onChangeDraft={setDraft}
-                  corridor={corridor}
-                  quote={quote}
-                  loadingPreview={loadingPreview}
-                  loadingFirmQuote={loadingFirmQuote}
-                  firmQuoteError={firmQuoteError}
-                  hasFirmKey={
-                    mode === "bsc-testnet"
-                      ? identity.textile.hasTestKey
-                      : identity.textile.hasLiveKey
-                  }
-                  hasWallet={identity.altana.configured}
-                  onRefreshPreview={() => void refreshPreview()}
-                  onRequestFirmQuote={() => void handleRequestFirmQuote()}
-                  onOpenReview={() => {
-                    setExecuteError(null);
-                    setReviewOpen(true);
-                  }}
-                />
+                {deskTab === "copilot" && (
+                  <PayoutAssistantCard
+                    mode={mode}
+                    busy={assistBusy}
+                    error={assistError}
+                    proposal={proposal}
+                    appliedToForm={proposalApplied}
+                    policy={policy}
+                    onPrepareProposal={(instruction) => void handlePrepareProposal(instruction)}
+                    onApplyProposal={() => {
+                      handleApplyProposal();
+                      setDeskTab("direct");
+                    }}
+                    onDiscardProposal={handleDiscardProposal}
+                    onOpenReview={() => {
+                      setExecuteError(null);
+                      setReviewOpen(true);
+                    }}
+                  />
+                )}
+
+                {deskTab === "direct" && (
+                  <PayoutForm
+                    mode={mode}
+                    draft={draft}
+                    onChangeDraft={setDraft}
+                    corridor={corridor}
+                    quote={quote}
+                    loadingPreview={loadingPreview}
+                    loadingFirmQuote={loadingFirmQuote}
+                    firmQuoteError={firmQuoteError}
+                    hasFirmKey={
+                      mode === "bsc-testnet"
+                        ? identity.textile.hasTestKey
+                        : identity.textile.hasLiveKey
+                    }
+                    hasWallet={identity.altana.configured}
+                    onRefreshPreview={() => void refreshPreview()}
+                    onRequestFirmQuote={() => void handleRequestFirmQuote()}
+                    onOpenReview={() => {
+                      setExecuteError(null);
+                      setReviewOpen(true);
+                    }}
+                  />
+                )}
+
+                {deskTab === "batch" && (
+                  <BatchPayoutPanel
+                    mode={mode}
+                    alwaysOpen
+                    onLoadDraft={(nextDraft, openReview) => {
+                      setDraft(nextDraft);
+                      setProposalApplied(false);
+                      setDeskTab("direct");
+                      if (openReview) {
+                        setExecuteError(null);
+                        setReviewOpen(true);
+                      }
+                    }}
+                  />
+                )}
 
                 {lastPayoutResult?.mode === "simulated" && (
                   <div
