@@ -96,7 +96,7 @@ export function PermissionsPanel({
       >
         {isEnforced
           ? "Enforced onchain: spend caps, allowlisted contracts, and expiry are registered in the Altana Keystore."
-          : "UI setting only: these limits are not enforced onchain until you grant an Altana session on Testnet or Celo Mainnet."}
+          : "UI setting only: these limits are not enforced onchain until you grant an Altana session on Celo Mainnet."}
       </div>
 
       <div className="form-grid">
@@ -242,7 +242,7 @@ export function PermissionsPanel({
           onClick={onGrantSession}
           title={
             !canTransact
-              ? "Requires Testnet or Celo Mainnet mode with ALTANA_ADMIN_PRIVATE_KEY configured"
+              ? "Requires Celo Mainnet mode with ALTANA_ADMIN_PRIVATE_KEY configured"
               : "Register scoped session onchain in Altana Keystore"
           }
         >

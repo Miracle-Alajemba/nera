@@ -213,9 +213,8 @@ export function SetupSafetyPanel({
             <strong style={{ color: "var(--text-primary)" }}>
               Check the network and wallet address:
             </strong>{" "}
-            Confirm whether you are in Demo Sandbox (simulated), BSC Testnet (97 · rehearsal only),
-            or Celo Mainnet (42220 · live), and verify the connected wallet address matches your
-            business account.
+            Confirm whether you are in Demo Sandbox (simulated) or Celo Mainnet (42220 · live),
+            and verify the connected wallet address matches your business account.
           </li>
           <li>
             <strong style={{ color: "var(--text-primary)" }}>
@@ -327,14 +326,14 @@ export function SetupSafetyPanel({
         <div className="kv-list">
           <div className="kv-row">
             <span className="kv-key mono">NERA_NETWORK_MODE</span>
-            <span className="kv-val mono">demo | bsc-testnet | celo-mainnet</span>
+            <span className="kv-val mono">demo | celo-mainnet</span>
           </div>
           <div className="kv-row">
             <span className="kv-key mono">ENABLE_MAINNET_EXECUTION</span>
             <span className="kv-val mono">Must be "true" to broadcast Celo mainnet txs</span>
           </div>
           <div className="kv-row">
-            <span className="kv-key mono">TEXTILE_TEST_API_KEY / TEXTILE_API_KEY</span>
+            <span className="kv-key mono">TEXTILE_API_KEY</span>
             <span className="kv-val">Server-side Textile FX v2 bearer keys</span>
           </div>
           <div className="kv-row">
