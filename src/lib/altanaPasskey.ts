@@ -2,6 +2,7 @@ import {
   CELO,
   createClient,
   serializeSession,
+  signerFromPasskey,
   type SerializedSession,
   type Signer,
 } from "@altananetwork/sdk";
@@ -74,6 +75,61 @@ export type PasskeyCreateFn = (opts: {
   rpId?: string;
 }) => Promise<{ address: `0x${string}`; signer?: Signer }>;
 
+const PENDING_PASSKEY_STORAGE_KEY = "nera.pendingPasskey.v1";
+
+interface PersistedPendingPasskey {
+  address: `0x${string}`;
+  id: string;
+  publicKey: `0x${string}`;
+  rpId?: string;
+}
+
+function savePendingPasskey(address: `0x${string}`, signer?: Signer) {
+  if (typeof window === "undefined" || !signer || typeof signer !== "object") return;
+  const candidate = signer as { kind?: unknown; id?: unknown; publicKey?: unknown; rpId?: unknown };
+  if (
+    candidate.kind === "webauthn" &&
+    typeof candidate.id === "string" &&
+    typeof candidate.publicKey === "string"
+  ) {
+    try {
+      const existingRaw = window.localStorage.getItem(PENDING_PASSKEY_STORAGE_KEY);
+      const existing: PersistedPendingPasskey[] = existingRaw ? JSON.parse(existingRaw) : [];
+      const next: PersistedPendingPasskey[] = [
+        {
+          address,
+          id: candidate.id,
+          publicKey: candidate.publicKey as `0x${string}`,
+          ...(typeof candidate.rpId === "string" ? { rpId: candidate.rpId } : {}),
+        },
+        ...existing.filter((p) => p.address.toLowerCase() !== address.toLowerCase()),
+      ].slice(0, 10);
+      window.localStorage.setItem(PENDING_PASSKEY_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+  }
+}
+
+function findPendingPasskeySigner(address: string): Signer | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_PASSKEY_STORAGE_KEY);
+    if (!raw) return null;
+    const list = JSON.parse(raw) as PersistedPendingPasskey[];
+    const match = list.find((p) => p.address.toLowerCase() === address.toLowerCase());
+    if (!match) return null;
+    return signerFromPasskey({
+      kind: "webauthn",
+      id: match.id,
+      publicKey: match.publicKey,
+      ...(match.rpId ? { rpId: match.rpId } : {}),
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function createAltanaPasskeyWallet(params?: {
   name?: string;
   chainId?: number;
@@ -118,6 +174,8 @@ export async function createAltanaPasskeyWallet(params?: {
         error: "Created passkey wallet returned an invalid EVM address.",
       };
     }
+
+    savePendingPasskey(address, signer);
 
     return {
       status: "connected",
@@ -191,6 +249,8 @@ export async function connectAltanaPasskeyWallet(params?: {
       };
     }
 
+    savePendingPasskey(address, signer);
+
     return {
       status: "connected",
       address,
@@ -199,6 +259,21 @@ export async function connectAltanaPasskeyWallet(params?: {
       signer,
     };
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const addrMatch = msg.match(/0x[a-fA-F0-9]{40}/);
+    if (msg.includes("has no keys registered in KeyStore yet") && addrMatch) {
+      const walletAddr = addrMatch[0] as `0x${string}`;
+      const cachedSigner = findPendingPasskeySigner(walletAddr);
+      if (cachedSigner) {
+        return {
+          status: "connected",
+          address: walletAddr,
+          chainId,
+          verifiedOwner: true,
+          signer: cachedSigner,
+        };
+      }
+    }
     return {
       status: "error",
       chainId,
