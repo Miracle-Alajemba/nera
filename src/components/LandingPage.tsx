@@ -573,8 +573,8 @@ export function LandingPage({
                 <div className="landing-wordmark">Nera</div>
               </div>
               <p className="landing-footer-desc">
-                Small-business cross-border freelancer payout desk for USD₮-to-local stablecoin
-                transfers with Textile FX quotes and owner-bounded Altana permissions.
+                Cross-border contractor payout desk on Celo Mainnet for USD₮-to-local stablecoin
+                transfers with Textile FX quotes and owner-controlled Altana permissions.
               </p>
             </div>
 

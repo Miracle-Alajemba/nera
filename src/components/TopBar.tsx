@@ -186,7 +186,7 @@ export function TopBar({
 
         <div className="profile-chip">
           <span className="profile-avatar" aria-hidden="true">SB</span>
-          <span>Small Business Owner</span>
+          <span>Treasury Owner</span>
         </div>
       </div>
     </header>

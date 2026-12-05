@@ -549,7 +549,7 @@ export function App() {
         mode,
         name: "Nera Payout Agent",
         description:
-          "Small-business cross-border freelancer payout agent using Textile FX corridors and Altana scoped sessions on Celo.",
+          "Cross-border contractor payout agent using Textile FX corridors and Altana scoped sessions on Celo.",
         endpoint: window.location.origin,
       });
       if (!res.ok) {
