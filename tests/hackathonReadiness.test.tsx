@@ -437,7 +437,7 @@ describe("Hackathon identity and transaction-tag readiness", () => {
         onClose: () => {},
       }),
     );
-    expect(mainnetDetailHtml).toContain("Hackathon qualification");
+    expect(mainnetDetailHtml).toContain("Settlement verification");
     expect(mainnetDetailHtml).toContain("Celo Mainnet (attribution verified)");
     expect(mainnetDetailHtml).toContain(`https://celoscan.io/tx/${txHash}`);
 

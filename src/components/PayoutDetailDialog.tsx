@@ -321,7 +321,7 @@ export function PayoutDetailDialog({ item, onClose }: PayoutDetailDialogProps) {
             </span>
           </div>
           <div className="kv-row">
-            <span className="kv-key">Hackathon qualification</span>
+            <span className="kv-key">Settlement verification</span>
             <span className="kv-val">
               {item.mode === "simulated"
                 ? "Simulated Demo (does not count)"

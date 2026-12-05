@@ -743,7 +743,7 @@ export function App() {
                   </span>
                 ) : mode === "bsc-testnet" ? (
                   <span>
-                    <strong>Testnet Rehearsal (BSC Testnet · 97):</strong> Verifies Textile + Altana integration mechanics and does not count toward Celo Mainnet (42220) hackathon requirements.
+                    <strong>Testnet Rehearsal (BSC Testnet · 97):</strong> Verifies Textile + Altana integration mechanics and does not settle on Celo Mainnet (42220).
                   </span>
                 ) : (
                   <span>

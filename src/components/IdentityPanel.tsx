@@ -48,7 +48,7 @@ export function IdentityPanel({
       <div className="card-header">
         <div>
           <h2 id="identity-heading" className="card-title">
-            Hackathon identity &amp; attribution readiness
+            Celo Mainnet identity &amp; attribution readiness
           </h2>
           <p className="card-desc">
             ERC-8004 agent identity, Celo ERC-8021 transaction tagging, and active network status.
@@ -61,8 +61,7 @@ export function IdentityPanel({
           <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
           <span>
             <strong>Rehearsal network only:</strong> BNB Smart Chain Testnet (97) activity verifies
-            integration mechanics and does <strong>not</strong> count toward the hackathon’s Celo
-            Mainnet (42220) requirement.
+            integration mechanics and does <strong>not</strong> settle on Celo Mainnet (42220).
           </span>
         </div>
       )}
@@ -79,7 +78,7 @@ export function IdentityPanel({
         <div className="kv-row">
           <span className="kv-key" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <Tag size={14} aria-hidden="true" />
-            <span>Hackathon Attribution (ERC-8021)</span>
+            <span>Transaction Attribution (ERC-8021)</span>
           </span>
           <span className={`pill ${attributionClass}`} title={identity.attribution.error}>
             {attributionLabel}
@@ -201,12 +200,12 @@ export function IdentityPanel({
         }}
       >
         <div>
-          <strong>Before your first qualifying transaction:</strong> The hackathon-issued
+          <strong>Before your first live transaction:</strong> Your ERC-8021
           attribution code must be configured and appended to Celo Mainnet calldata before sending; it
           cannot be added afterward.
         </div>
         <div style={{ marginTop: 4 }}>
-          <strong>Self Agent ID:</strong> Optional for this Stablecoin Corridors + Altana track and
+          <strong>Self Agent ID:</strong> Optional for Celo Mainnet settlement and
           not a readiness blocker.
         </div>
       </div>

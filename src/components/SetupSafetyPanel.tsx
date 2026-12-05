@@ -86,7 +86,7 @@ export function buildLiveReadinessChecklist({
     },
     {
       id: "attribution",
-      label: "Hackathon ERC-8021 attribution code configured",
+      label: "ERC-8021 transaction attribution code configured",
       ready: identity.attribution.status === "configured",
       detail:
         identity.attribution.status === "configured"
