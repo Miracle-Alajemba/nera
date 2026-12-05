@@ -68,6 +68,74 @@ export function createPublicKeyOnlySessionSigner(params: {
   };
 }
 
+export type PasskeyCreateFn = (opts: {
+  name: string;
+  chainId: number;
+  rpId?: string;
+}) => Promise<{ address: `0x${string}`; signer?: Signer }>;
+
+export async function createAltanaPasskeyWallet(params?: {
+  name?: string;
+  chainId?: number;
+  rpId?: string;
+  createFn?: PasskeyCreateFn;
+}): Promise<AltanaPasskeyState> {
+  const name = params?.name ?? "Nera";
+  const chainId = params?.chainId ?? CELO_MAINNET_CHAIN_ID;
+  const rpId =
+    params?.rpId ?? (typeof window !== "undefined" ? window.location.hostname : undefined);
+
+  if (chainId !== CELO_MAINNET_CHAIN_ID) {
+    return {
+      status: "error",
+      chainId,
+      verifiedOwner: false,
+      error: `Network mismatch: expected Celo Mainnet (${CELO_MAINNET_CHAIN_ID}), got chain ${chainId}.`,
+    };
+  }
+
+  try {
+    const create =
+      params?.createFn ??
+      (async (opts: { name: string; chainId: number; rpId?: string }) => {
+        const client = createClient({
+          chains: [CELO],
+          defaultChainId: CELO.chainId,
+        });
+        const created = await client.createPasskeyWallet({
+          name: opts.name,
+          ...(opts.rpId ? { rpId: opts.rpId } : {}),
+        });
+        return { address: created.address, signer: created.signer };
+      });
+
+    const { address, signer } = await create({ name, chainId, rpId });
+    if (!isAddress(address)) {
+      return {
+        status: "error",
+        chainId,
+        verifiedOwner: false,
+        error: "Created passkey wallet returned an invalid EVM address.",
+      };
+    }
+
+    return {
+      status: "connected",
+      address,
+      chainId,
+      verifiedOwner: true,
+      signer,
+    };
+  } catch (err) {
+    return {
+      status: "error",
+      chainId,
+      verifiedOwner: false,
+      error: err instanceof Error ? err.message : "Failed to create Celo passkey wallet.",
+    };
+  }
+}
+
 export async function connectAltanaPasskeyWallet(params?: {
   expectedOwnerAddress?: `0x${string}`;
   chainId?: number;

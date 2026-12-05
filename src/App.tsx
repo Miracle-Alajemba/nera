@@ -48,6 +48,7 @@ import {
 } from "./lib/api.js";
 import {
   connectAltanaPasskeyWallet,
+  createAltanaPasskeyWallet,
   grantPreparedPasskeySession,
   type AltanaPasskeyState,
 } from "./lib/altanaPasskey.js";
@@ -321,6 +322,13 @@ export function App() {
     } finally {
       setAuthBusy(false);
     }
+  };
+
+  const handleCreatePasskey = async () => {
+    setPasskeyWallet({ status: "connecting", verifiedOwner: false });
+    setPrepareSessionError(null);
+    const next = await createAltanaPasskeyWallet();
+    setPasskeyWallet(next);
   };
 
   const handleConnectPasskey = async () => {
@@ -785,6 +793,7 @@ export function App() {
                 prepareError={prepareSessionError}
                 grantingPasskey={grantingPasskey}
                 onConnectPasskey={() => void handleConnectPasskey()}
+                onCreatePasskey={() => void handleCreatePasskey()}
                 onDisconnectPasskey={handleDisconnectPasskey}
                 onPrepareSession={() => void handlePrepareSession()}
                 onGrantPasskeySession={() => void handleGrantPasskeySession()}

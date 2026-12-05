@@ -13,6 +13,7 @@ interface AltanaPasskeyCardProps {
   prepareError: string | null;
   grantingPasskey?: boolean;
   onConnectPasskey: () => void;
+  onCreatePasskey?: () => void;
   onDisconnectPasskey: () => void;
   onPrepareSession: () => void;
   onGrantPasskeySession?: () => void;
@@ -27,6 +28,7 @@ export function AltanaPasskeyCard({
   prepareError,
   grantingPasskey = false,
   onConnectPasskey,
+  onCreatePasskey,
   onDisconnectPasskey,
   onPrepareSession,
   onGrantPasskeySession,
@@ -90,10 +92,9 @@ export function AltanaPasskeyCard({
       <div className="notice-banner" style={{ marginBottom: 14 }}>
         <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
         <span style={{ fontSize: "0.8rem" }}>
-          <strong>Origin / RP-ID notice:</strong> Recovering a passkey wallet created on Altana’s
-          hosted origin from Nera’s origin is currently failing due to WebAuthn origin/RP-ID
-          binding. See <strong>Setup &amp; Safety</strong> for the full Wallet Setup &amp; Safety
-          guide.
+          <strong>Origin / RP-ID notice:</strong> Passkeys are bound to the domain that created
+          them. Create a new passkey wallet directly on this domain, or connect one previously
+          created here.
         </span>
       </div>
 
@@ -131,19 +132,38 @@ export function AltanaPasskeyCard({
             </button>
           </>
         ) : (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={passkey.status === "connecting"}
-            onClick={onConnectPasskey}
-          >
-            <KeyRound size={15} aria-hidden="true" />
-            <span>
-              {passkey.status === "connecting"
-                ? "Verifying Passkey..."
-                : "Connect Altana Passkey Wallet"}
-            </span>
-          </button>
+          <>
+            {onCreatePasskey && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={passkey.status === "connecting"}
+                onClick={onCreatePasskey}
+              >
+                <KeyRound size={15} aria-hidden="true" />
+                <span>
+                  {passkey.status === "connecting"
+                    ? "Waiting for Passkey..."
+                    : "Create Passkey Wallet"}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn ${onCreatePasskey ? "btn-secondary" : "btn-primary"}`}
+              disabled={passkey.status === "connecting"}
+              onClick={onConnectPasskey}
+            >
+              <KeyRound size={15} aria-hidden="true" />
+              <span>
+                {passkey.status === "connecting"
+                  ? "Waiting for Passkey..."
+                  : onCreatePasskey
+                    ? "Connect Existing Passkey"
+                    : "Connect Passkey Wallet"}
+              </span>
+            </button>
+          </>
         )}
       </div>
 
