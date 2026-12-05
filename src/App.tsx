@@ -18,6 +18,7 @@ import { ActivityList } from "./components/ActivityList.js";
 import { AltanaPasskeyCard } from "./components/AltanaPasskeyCard.js";
 import { BatchPayoutPanel } from "./components/BatchPayoutPanel.js";
 import { DeskSummaryCard } from "./components/DeskSummaryCard.js";
+import { DocsPanel } from "./components/DocsPanel.js";
 import { IdentityPanel } from "./components/IdentityPanel.js";
 import { KpiStrip } from "./components/KpiStrip.js";
 import { LandingPage } from "./components/LandingPage.js";
@@ -90,6 +91,11 @@ const PAGE_HEADERS: Record<NavSection, { title: string; subtitle: string }> = {
     title: "Setup & safety",
     subtitle:
       "Review server-side environment boundaries, mainnet safety locks, and non-custodial key isolation.",
+  },
+  docs: {
+    title: "Docs & user guide",
+    subtitle:
+      "Learn how Nera works and how to send single, AI-assisted, or batch CSV payouts on Celo.",
   },
 };
 
@@ -816,6 +822,8 @@ export function App() {
               registerError={identityError}
               onRegisterIdentity={() => void handleRegisterIdentity()}
             />
+          ) : activeSection === "docs" ? (
+            <DocsPanel onNavigateSection={(sec) => navigate("desk", sec)} />
           ) : (
             <div className="desk-grid">
               <div className="col-stack">

@@ -119,6 +119,7 @@ describe("Payment history detail view & dashboard navigation", () => {
       "Payouts",
       "Activity",
       "Agent Setup",
+      "Resources",
     ]);
 
     const session: ActiveSessionInfo = {

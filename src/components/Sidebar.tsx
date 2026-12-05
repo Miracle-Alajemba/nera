@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowLeft,
   BadgeCheck,
+  BookOpen,
   LayoutDashboard,
   Settings,
   ShieldCheck,
@@ -11,7 +12,7 @@ import {
 import type { ActiveSessionInfo, NetworkMode } from "../../shared/types.js";
 import { BrandMark } from "./BrandMark.js";
 
-export type NavSection = "desk" | "activity" | "permissions" | "identity" | "setup";
+export type NavSection = "desk" | "activity" | "permissions" | "identity" | "setup" | "docs";
 
 interface SidebarProps {
   activeSection: NavSection;
@@ -44,6 +45,10 @@ export const SIDEBAR_NAV_GROUPS: Array<{
       { id: "identity", label: "Identity & Tags", icon: BadgeCheck },
       { id: "setup", label: "Setup & Safety", icon: Settings },
     ],
+  },
+  {
+    heading: "Resources",
+    items: [{ id: "docs", label: "Docs & Guide", icon: BookOpen }],
   },
 ];
 

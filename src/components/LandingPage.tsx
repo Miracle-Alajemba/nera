@@ -153,7 +153,13 @@ export function LandingPage({
             <a href="#how-it-works">How it works</a>
             <a href="#controls">Controls</a>
             <a href="#corridors">Corridors</a>
-            <a href="#status">Security</a>
+            <button
+              type="button"
+              className="landing-nav-link-btn"
+              onClick={() => handleOpenSection("docs")}
+            >
+              Docs
+            </button>
           </nav>
 
           <div className="landing-nav-actions">
@@ -213,9 +219,14 @@ export function LandingPage({
               <a href="#corridors" onClick={() => setMobileMenuOpen(false)}>
                 Supported corridors
               </a>
-              <a href="#status" onClick={() => setMobileMenuOpen(false)}>
-                Security
-              </a>
+              <button
+                type="button"
+                className="landing-nav-link-btn"
+                style={{ textAlign: "left" }}
+                onClick={() => handleOpenSection("docs")}
+              >
+                Docs &amp; guide
+              </button>
             </div>
           </nav>
         )}
@@ -580,7 +591,15 @@ export function LandingPage({
                   <a href="#corridors">Supported corridors</a>
                 </li>
                 <li>
-                  <a href="#status">Mainnet security</a>
+                  <a
+                    href="/desk/docs"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleOpenSection("docs");
+                    }}
+                  >
+                    Docs &amp; guide
+                  </a>
                 </li>
               </ul>
             </div>

@@ -26,6 +26,7 @@ const SECTION_LABELS: Record<NavSection, string> = {
   permissions: "Agent Permissions",
   identity: "Identity & Tags",
   setup: "Setup & Safety",
+  docs: "Docs & Guide",
 };
 
 export function TopBar({

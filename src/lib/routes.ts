@@ -12,6 +12,7 @@ export function parseRoute(pathname: string): AppRoute {
   if (clean === "/desk/permissions") return { view: "desk", section: "permissions" };
   if (clean === "/desk/identity") return { view: "desk", section: "identity" };
   if (clean === "/desk/setup") return { view: "desk", section: "setup" };
+  if (clean === "/desk/docs") return { view: "desk", section: "docs" };
   if (clean === "/desk" || clean === "/app") return { view: "desk", section: "desk" };
   return { view: "landing", section: "desk" };
 }
