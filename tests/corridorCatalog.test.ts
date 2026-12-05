@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  BSC_TESTNET_CHAIN_ID,
   CELO_LOCAL_STABLES,
   CELO_MAINNET_CHAIN_ID,
   CELO_SEPOLIA_CHAIN_ID,
@@ -12,9 +11,9 @@ import {
 } from "../src/lib/corridorCatalog.js";
 
 describe("Landing corridor catalog alignment", () => {
-  it("exposes only Textile FX supported networks and excludes Celo Sepolia FX", () => {
+  it("exposes only Celo Mainnet Textile FX corridors and excludes Celo Sepolia FX", () => {
     const chainIds = SUPPORTED_CORRIDOR_GROUPS.map((group) => group.chainId);
-    expect(chainIds).toEqual([CELO_MAINNET_CHAIN_ID, BSC_TESTNET_CHAIN_ID]);
+    expect(chainIds).toEqual([CELO_MAINNET_CHAIN_ID]);
     expect(chainIds).not.toContain(CELO_SEPOLIA_CHAIN_ID);
     expect(CORRIDOR_BOUNDARY_NOTE.celoSepoliaChainId).toBe(CELO_SEPOLIA_CHAIN_ID);
   });

@@ -1,13 +1,9 @@
 import {
-  BSC_TESTNET_CHAIN_ID,
-  BSC_TESTNET_CNGN,
-  BSC_TESTNET_USDT,
   CELO_LOCAL_STABLES,
   CELO_MAINNET_CHAIN_ID,
   CELO_SEPOLIA_CHAIN_ID,
   CELO_USDT,
   ERC8004_REGISTRIES,
-  TEXTILE_BSC_TESTNET_CONTRACTS,
   TEXTILE_CELO_CONTRACTS,
 } from "../../shared/corridors.js";
 import type { CorridorCurrencyCode, TokenConfig } from "../../shared/types.js";
@@ -88,25 +84,11 @@ export const SUPPORTED_CORRIDOR_GROUPS: LandingCorridorGroup[] = [
     summary:
       "Six local stablecoin destinations settled from Celo USD₮ (6 decimals) through Textile FX reactors.",
   },
-  {
-    id: "bsc-testnet",
-    chainId: BSC_TESTNET_CHAIN_ID,
-    chainName: "BNB Smart Chain Testnet",
-    badge: "Live testnet corridor",
-    sellToken: BSC_TESTNET_USDT,
-    feeBps: 5,
-    settlementContracts: [
-      { label: "LimitOrderReactor", address: TEXTILE_BSC_TESTNET_CONTRACTS.limitOrderReactor },
-    ],
-    buyTokens: [BSC_TESTNET_CNGN],
-    summary:
-      "Testnet sandbox route pairing testnet USD₮ (18 decimals) to testnet cNGN (6 decimals).",
-  },
 ];
 
 export const CORRIDOR_BOUNDARY_NOTE = {
   celoSepoliaChainId: CELO_SEPOLIA_CHAIN_ID,
   celoSepoliaRegistry: ERC8004_REGISTRIES[CELO_SEPOLIA_CHAIN_ID],
   message:
-    "ERC-8004 agent registration and Altana wallets support Celo Sepolia (Chain ID 11142220), but Textile FX has no Celo Sepolia reactor deployment, so Celo Sepolia is intentionally excluded from FX payout corridors.",
+    "All FX payouts settle on Celo Mainnet (Chain ID 42220) through verified Textile FX settlement contracts.",
 };

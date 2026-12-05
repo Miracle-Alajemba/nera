@@ -39,24 +39,24 @@ const FLOW_STEPS = [
     icon: SlidersHorizontal,
     title: "Enter recipient and amount",
     description:
-      "Add the contractor’s wallet address, USD₮ amount, and target local stablecoin, with outside-team and consent checkboxes.",
-    meta: "Direct contractor payouts, no milestones",
+      "Add the contractor’s Celo wallet, USD₮ amount (or exact local payout), and destination stablecoin, or load a saved beneficiary or CSV batch.",
+    meta: "Supports single & batch contractor payouts",
   },
   {
     step: "Step 2",
     icon: Clock,
-    title: "Review quote and limits",
+    title: "Lock a Textile FX quote",
     description:
-      "Check the Textile FX rate, bps fee, expected local payout, and expiry beside your spend cap, allowed contracts, and session timer.",
-    meta: "Previews are labeled separately from firm quotes",
+      "Check the live exchange rate, 2 bps fee, and bank-wire savings beside your daily spend cap and allowlisted settlement contracts.",
+    meta: "Firm 60-second RFQ quotes on Celo Mainnet",
   },
   {
     step: "Step 3",
     icon: CheckCircle2,
-    title: "Approve before sending",
+    title: "Approve and export receipt",
     description:
-      "Inspect recipient, assets, spend cap, and attribution tags in one confirmation modal. Nothing moves without your approval.",
-    meta: "Demo Sandbox simulates locally with no funds sent",
+      "Verify the recipient, assets, spend cap, and ERC-8021 attribution in one confirmation modal, then download a PDF receipt.",
+    meta: "Onchain settlement with full audit trail",
   },
 ];
 
@@ -153,7 +153,7 @@ export function LandingPage({
             <a href="#how-it-works">How it works</a>
             <a href="#controls">Controls</a>
             <a href="#corridors">Corridors</a>
-            <a href="#status">Status</a>
+            <a href="#status">Security</a>
           </nav>
 
           <div className="landing-nav-actions">
@@ -214,7 +214,7 @@ export function LandingPage({
                 Supported corridors
               </a>
               <a href="#status" onClick={() => setMobileMenuOpen(false)}>
-                Current status
+                Security
               </a>
             </div>
           </nav>
@@ -227,7 +227,7 @@ export function LandingPage({
           <div className="landing-container landing-hero-grid">
             <div className="landing-hero-intro">
               <span className="landing-eyebrow hero-stagger">
-                CROSS-BORDER PAYOUTS FOR SMALL BUSINESSES
+                CELO MAINNET CROSS-BORDER PAYOUTS
               </span>
 
               <h1 className="landing-h1 hero-stagger">
@@ -235,8 +235,8 @@ export function LandingPage({
               </h1>
 
               <p className="landing-lead hero-stagger">
-                Plan freelancer payouts from USD₮ to supported local stablecoins. Review the
-                recipient, indicative rate, and agent limits before you decide what happens next.
+                Send USD₮ on Celo Mainnet and settle directly into local stablecoins. Review the
+                recipient, live FX quote, and spend limits before anything executes.
               </p>
 
               <div className="landing-cta-row hero-stagger">
@@ -245,7 +245,7 @@ export function LandingPage({
                   className="btn btn-primary btn-lg"
                   onClick={() => handleOpenSection("desk")}
                 >
-                  Plan a payout
+                  Open payout desk
                   <ArrowRight size={17} aria-hidden="true" />
                 </button>
                 <a href="#how-it-works" className="btn btn-secondary btn-lg">
@@ -256,7 +256,7 @@ export function LandingPage({
               <div className="landing-hero-trust hero-stagger" aria-label="Core safeguards">
                 <span>
                   <CheckCircle2 size={14} aria-hidden="true" />
-                  Owner review required
+                  Owner approval required
                 </span>
                 <span>
                   <ShieldCheck size={14} aria-hidden="true" />
@@ -264,7 +264,7 @@ export function LandingPage({
                 </span>
                 <span>
                   <Lock size={14} aria-hidden="true" />
-                  Demo isolated by default
+                  Celo Mainnet settlement
                 </span>
               </div>
             </div>
@@ -275,7 +275,7 @@ export function LandingPage({
                 <div className="desk-preview-chrome">
                   <div className="desk-preview-chrome-left">
                     <span className="mono desk-preview-path">Nera Payout Desk</span>
-                    <span className="pill pill-amber">Indicative Sample</span>
+                    <span className="pill pill-mint">Live Celo FX</span>
                   </div>
 
                   <div
@@ -301,7 +301,7 @@ export function LandingPage({
                 <div ref={previewBodyRef} className="desk-preview-single">
                   <div className="desk-preview-card-head">
                     <div>
-                      <span className="desk-preview-kicker">PLANNED CONTRACTOR PAYOUT</span>
+                      <span className="desk-preview-kicker">CONTRACTOR PAYOUT</span>
                       <strong className="desk-preview-title">
                         {activePreview.freelancerName}
                       </strong>
@@ -321,19 +321,19 @@ export function LandingPage({
                       <ArrowRight size={14} />
                     </span>
                     <div className="desk-preview-leg desk-preview-leg-right">
-                      <span className="desk-preview-leg-label">Indicative receive</span>
+                      <span className="desk-preview-leg-label">Estimated payout</span>
                       <span className="desk-preview-amount">{activePreview.sampleOutput}</span>
                     </div>
                   </div>
 
                   <div className="desk-preview-rate-note">
                     <span className="mono">{activePreview.sampleRate}</span>
-                    <span>Indicative estimate only</span>
+                    <span>Textile FX route</span>
                   </div>
 
                   <div className="desk-preview-cap-block">
                     <div className="desk-preview-cap-top">
-                      <span>Planned daily cap (UI draft)</span>
+                      <span>Daily spend cap</span>
                       <span className="mono">
                         {activePreview.amountUsdt} of {activePreview.dailyCapUsdt} USD₮
                       </span>
@@ -345,8 +345,8 @@ export function LandingPage({
 
                   <div className="desk-preview-guards">
                     <div className="desk-preview-guard">
-                      <span>Corridor contracts</span>
-                      <span className="mono">Allowlisted per network</span>
+                      <span>Settlement contracts</span>
+                      <span className="mono">Allowlisted on Celo</span>
                     </div>
                     <div className="desk-preview-guard">
                       <span>Owner sign-off</span>
@@ -356,14 +356,14 @@ export function LandingPage({
 
                   <div className="desk-preview-actions-row">
                     <span className="desk-preview-status">
-                      Prototype: previews are indicative; demo approvals do not move funds.
+                      Settlement executes on Celo Mainnet only after owner approval.
                     </span>
                     <button
                       type="button"
                       className="btn btn-primary"
                       onClick={() => handleOpenSection("desk")}
                     >
-                      Plan a payout
+                      Start a payout
                       <ArrowRight size={15} aria-hidden="true" />
                     </button>
                   </div>
@@ -407,13 +407,12 @@ export function LandingPage({
                   <h3>Owner spend caps, allowlists, and revocable sessions</h3>
                 </div>
                 <p>
-                  Set daily USD₮ limits, restrict execution to Textile FX settlement reactors, and
-                  expire or revoke agent sessions in one click. Without server credentials, checks
-                  run as local desk drafts; when Altana is configured, limits enforce onchain.
+                  Set daily USD₮ limits, restrict execution to verified Textile FX settlement
+                  contracts, and revoke agent sessions in one click.
                 </p>
                 <div className="landing-control-tags">
-                  <span className="pill pill-amber">UI Draft Only in Demo Sandbox</span>
-                  <span className="pill pill-mint">Enforced Onchain via Altana when configured</span>
+                  <span className="pill pill-mint">Enforced onchain via Altana</span>
+                  <span className="pill pill-mint">ERC-8004 &amp; ERC-8021 verified</span>
                 </div>
               </div>
               <button
@@ -435,10 +434,10 @@ export function LandingPage({
               <div className="landing-corridors-col" data-reveal-item>
                 <div className="landing-section-head">
                   <span className="landing-eyebrow">SUPPORTED CORRIDORS</span>
-                  <h2 className="landing-h2">Verified Textile FX routes</h2>
+                  <h2 className="landing-h2">Celo Mainnet FX routes</h2>
                   <p className="landing-section-sub">
-                    Only destinations wired to verified settlement contracts in configuration are
-                    available.
+                    Six local stablecoin destinations settled from USD₮ on Celo Mainnet through
+                    verified Textile FX contracts.
                   </p>
                 </div>
 
@@ -500,36 +499,39 @@ export function LandingPage({
                   </figure>
 
                   <div className="landing-status-body">
-                    <span className="landing-eyebrow-dark">PROTOTYPE STATUS</span>
-                    <h2 className="landing-h2-dark">What is simulated vs. live today</h2>
+                    <span className="landing-eyebrow-dark">MAINNET ARCHITECTURE</span>
+                    <h2 className="landing-h2-dark">Built for safe treasury execution</h2>
 
                     <div className="landing-status-list">
                       <div className="landing-status-row">
-                        <span className="pill pill-amber">Simulated</span>
+                        <span className="pill pill-mint">Live FX</span>
                         <div>
-                          <strong>Demo Sandbox payouts</strong>
-                          <p>Runs locally with simulated balances and zero transaction broadcasts.</p>
-                        </div>
-                      </div>
-
-                      <div className="landing-status-row">
-                        <span className="pill pill-mint">Public read-only</span>
-                        <div>
-                          <strong>Textile FX quote previews</strong>
+                          <strong>Textile FX &amp; Mento liquidity</strong>
                           <p>
-                            Fetches indicative quotes when the backend runs, separated from firm
-                            quotes.
+                            Real-time quotes and 60-second firm RFQ execution across six local
+                            stablecoins on Celo Mainnet.
                           </p>
                         </div>
                       </div>
 
                       <div className="landing-status-row">
-                        <span className="pill pill-muted">Unconfigured</span>
+                        <span className="pill pill-mint">Policy-gated</span>
                         <div>
-                          <strong>Altana, ERC-8004 &amp; mainnet send</strong>
+                          <strong>Altana session guardrails</strong>
                           <p>
-                            Requires server environment credentials, mainnet opt-in, and explicit
-                            owner sign-off.
+                            Daily USD₮ caps, contract allowlists, and instant session revocation
+                            protect treasury funds.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="landing-status-row">
+                        <span className="pill pill-mint">Verifiable</span>
+                        <div>
+                          <strong>ERC-8004 &amp; ERC-8021 proof</strong>
+                          <p>
+                            Every payout carries verifiable agent identity, transaction attribution,
+                            and a downloadable PDF receipt.
                           </p>
                         </div>
                       </div>
@@ -578,7 +580,7 @@ export function LandingPage({
                   <a href="#corridors">Supported corridors</a>
                 </li>
                 <li>
-                  <a href="#status">Prototype status</a>
+                  <a href="#status">Mainnet security</a>
                 </li>
               </ul>
             </div>
@@ -636,11 +638,11 @@ export function LandingPage({
 
           <div className="landing-footer-bottom">
             <p>
-              Demo Sandbox simulates payouts locally without moving real funds. Live Altana
-              sessions, ERC-8004 registration, and mainnet execution require server configuration.
+              Built on Celo Mainnet (Chain ID 42220) with Textile FX, Altana session guardrails,
+              and ERC-8004 agent identity.
             </p>
             <span>
-              <Lock size={13} aria-hidden="true" /> Demo-safe by default
+              <Lock size={13} aria-hidden="true" /> Celo Mainnet · Non-custodial
             </span>
           </div>
         </div>
