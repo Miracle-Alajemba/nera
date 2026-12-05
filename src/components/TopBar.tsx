@@ -106,11 +106,10 @@ export function TopBar({
         {ownerWallet.status === "connected" && ownerWallet.address ? (
           <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <span
-              className={`pill mono ${
-                isChainSupportedForMode(ownerWallet.chainId, mode) || mode === "demo"
-                  ? "pill-mint"
-                  : "pill-amber"
-              }`}
+              className={`pill mono ${isChainSupportedForMode(ownerWallet.chainId, mode) || mode === "demo"
+                ? "pill-mint"
+                : "pill-amber"
+                }`}
               title={`Connected owner wallet on ${getChainLabel(ownerWallet.chainId)}`}
             >
               {ownerWallet.address.slice(0, 6)}…{ownerWallet.address.slice(-4)}
