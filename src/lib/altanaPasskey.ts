@@ -6,7 +6,7 @@ import {
   type SerializedSession,
   type Signer,
 } from "@altananetwork/sdk";
-import { isAddress } from "viem";
+import { bytesToHex, getAddress, isAddress } from "viem";
 import {
   CELO_MAINNET_CHAIN_ID,
   parseTokenAmount,
@@ -86,7 +86,14 @@ interface PersistedPendingPasskey {
 
 function savePendingPasskey(address: `0x${string}`, signer?: Signer) {
   if (typeof window === "undefined" || !signer || typeof signer !== "object") return;
-  const candidate = signer as { kind?: unknown; id?: unknown; publicKey?: unknown; rpId?: unknown };
+  const wrapped = signer as {
+    credential?: { kind?: unknown; id?: unknown; publicKey?: unknown; rpId?: unknown };
+    kind?: unknown;
+    id?: unknown;
+    publicKey?: unknown;
+    rpId?: unknown;
+  };
+  const candidate = wrapped.credential ?? wrapped;
   if (
     candidate.kind === "webauthn" &&
     typeof candidate.id === "string" &&
@@ -108,6 +115,76 @@ function savePendingPasskey(address: `0x${string}`, signer?: Signer) {
     } catch {
       // Ignore storage errors in restricted environments.
     }
+  }
+}
+
+async function recoverUnactivatedPasskeyFromRelay(
+  walletAddr: `0x${string}`,
+  rpId?: string,
+): Promise<Signer | null> {
+  if (
+    typeof window === "undefined" ||
+    typeof navigator === "undefined" ||
+    !navigator.credentials ||
+    !CELO.relayUrl
+  ) {
+    return null;
+  }
+  try {
+    const relayRes = await fetch(CELO.relayUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "wallet_getKeys",
+        params: [{ address: walletAddr, chainIds: ["0xa4ec"] }],
+      }),
+    });
+    if (!relayRes.ok) return null;
+    const relayJson = (await relayRes.json()) as {
+      result?: Record<string, Array<{ role?: string; type?: string; publicKey?: string }>>;
+    };
+    const keys = relayJson.result?.["0xa4ec"] ?? [];
+    const adminKey =
+      keys.find((k) => k.role === "admin" && typeof k.publicKey === "string") ??
+      keys.find((k) => typeof k.publicKey === "string");
+    if (!adminKey?.publicKey || !adminKey.publicKey.startsWith("0x")) {
+      return null;
+    }
+
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    const cred = (await navigator.credentials.get({
+      publicKey: {
+        challenge,
+        ...(rpId ? { rpId } : {}),
+        allowCredentials: [],
+        userVerification: "preferred",
+      },
+    })) as PublicKeyCredential | null;
+    if (!cred) return null;
+
+    const assertion = cred.response as AuthenticatorAssertionResponse;
+    if (assertion.userHandle) {
+      const handleBytes = new Uint8Array(assertion.userHandle);
+      if (handleBytes.length === 20) {
+        const pickedAddr = bytesToHex(handleBytes);
+        if (pickedAddr.toLowerCase() !== walletAddr.toLowerCase()) {
+          return null;
+        }
+      }
+    }
+
+    const signer = signerFromPasskey({
+      kind: "webauthn",
+      id: cred.id,
+      publicKey: adminKey.publicKey as `0x${string}`,
+      ...(rpId ? { rpId } : {}),
+    });
+    savePendingPasskey(walletAddr, signer);
+    return signer;
+  } catch {
+    return null;
   }
 }
 
@@ -262,8 +339,19 @@ export async function connectAltanaPasskeyWallet(params?: {
     const msg = err instanceof Error ? err.message : String(err);
     const addrMatch = msg.match(/0x[a-fA-F0-9]{40}/);
     if (msg.includes("has no keys registered in KeyStore yet") && addrMatch) {
-      const walletAddr = addrMatch[0] as `0x${string}`;
-      const cachedSigner = findPendingPasskeySigner(walletAddr);
+      const walletAddr = getAddress(addrMatch[0]);
+      if (expected && walletAddr.toLowerCase() !== expected.toLowerCase()) {
+        return {
+          status: "error",
+          address: walletAddr,
+          chainId,
+          verifiedOwner: false,
+          error: `Address mismatch: connected passkey wallet ${walletAddr} does not match expected owner ${expected}.`,
+        };
+      }
+      const cachedSigner =
+        findPendingPasskeySigner(walletAddr) ??
+        (await recoverUnactivatedPasskeyFromRelay(walletAddr, rpId));
       if (cachedSigner) {
         return {
           status: "connected",
