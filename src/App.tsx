@@ -55,6 +55,7 @@ import {
 import {
   attachOwnerWalletListeners,
   connectReadOnlyOwnerWallet,
+  ensureCeloMainnetNetwork,
   getInjectedProvider,
   type OwnerWalletState,
 } from "./lib/ownerWallet.js";
@@ -261,7 +262,15 @@ export function App() {
 
   const handleConnectWallet = async () => {
     setOwnerWallet((prev) => ({ ...prev, status: "connecting", error: undefined }));
-    const next = await connectReadOnlyOwnerWallet(getInjectedProvider());
+    const provider = getInjectedProvider();
+    const next = await connectReadOnlyOwnerWallet(provider);
+    if (next.status === "connected" && next.chainId !== CELO_MAINNET_CHAIN_ID) {
+      const switchedChainId = await ensureCeloMainnetNetwork(provider);
+      if (switchedChainId) {
+        setOwnerWallet({ ...next, chainId: switchedChainId });
+        return;
+      }
+    }
     setOwnerWallet(next);
   };
 

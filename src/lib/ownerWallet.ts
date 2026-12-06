@@ -127,6 +127,46 @@ export async function connectReadOnlyOwnerWallet(
   }
 }
 
+const CELO_MAINNET_CHAIN_HEX = "0xa4ec"; // 42220
+
+export async function ensureCeloMainnetNetwork(
+  provider: Eip1193Provider | null,
+): Promise<number | undefined> {
+  if (!provider) return undefined;
+  try {
+    await provider.request({
+      method: "wallet_switchEthereumChain",
+      params: [{ chainId: CELO_MAINNET_CHAIN_HEX }],
+    });
+    return CELO_MAINNET_CHAIN_ID;
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? (err as { code?: unknown }).code
+        : undefined;
+    if (code === 4902) {
+      try {
+        await provider.request({
+          method: "wallet_addEthereumChain",
+          params: [
+            {
+              chainId: CELO_MAINNET_CHAIN_HEX,
+              chainName: "Celo Mainnet",
+              nativeCurrency: { name: "CELO", symbol: "CELO", decimals: 18 },
+              rpcUrls: ["https://forno.celo.org"],
+              blockExplorerUrls: ["https://celoscan.io"],
+            },
+          ],
+        });
+        return CELO_MAINNET_CHAIN_ID;
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  }
+}
+
 export function attachOwnerWalletListeners(
   provider: Eip1193Provider,
   handlers: {
