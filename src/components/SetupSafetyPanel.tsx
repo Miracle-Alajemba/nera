@@ -213,8 +213,8 @@ export function SetupSafetyPanel({
             <strong style={{ color: "var(--text-primary)" }}>
               Check the network and wallet address:
             </strong>{" "}
-            Confirm whether you are in Demo Sandbox (simulated) or Celo Mainnet (42220 · live),
-            and verify the connected wallet address matches your business account.
+            Verify you are on Celo Mainnet (42220 · live) and that the connected wallet address
+            matches your account.
           </li>
           <li>
             <strong style={{ color: "var(--text-primary)" }}>

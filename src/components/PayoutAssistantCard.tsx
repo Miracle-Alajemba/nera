@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, FileText, Sparkles, XCircle } from "lucide-react";
+import { CheckCircle2, FileText, Sparkles, XCircle } from "lucide-react";
 import type { PayoutProposal } from "../../shared/payoutAssistant.js";
 import type { NetworkMode, PolicyEvaluation } from "../../shared/types.js";
 
@@ -47,7 +47,7 @@ export function PayoutAssistantCard({
             Enter a plain-language instruction to pre-fill the settlement desk below for your explicit review.
           </p>
         </div>
-        <span className="pill pill-amber">Demo Sandbox · Safe Parser</span>
+        <span className="pill pill-mint">Safe Draft Parser</span>
       </div>
 
       <div className="payout-step-block">
@@ -72,15 +72,6 @@ export function PayoutAssistantCard({
           />
         </div>
 
-        {mode !== "demo" && (
-          <div className="notice-banner" style={{ marginTop: 2 }}>
-            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-            <span>
-              Switch to <strong>Demo Sandbox</strong> to prepare payouts using natural language.
-            </span>
-          </div>
-        )}
-
         <div className="payout-assistant-footer">
           <span className="payout-assistant-hint">
             No funds move until you review and approve the draft.
@@ -88,7 +79,7 @@ export function PayoutAssistantCard({
           <button
             type="button"
             className="btn btn-secondary"
-            disabled={mode !== "demo" || busy || !instruction.trim()}
+            disabled={busy || !instruction.trim()}
             onClick={() => onPrepareProposal(instruction)}
           >
             <Sparkles size={15} />
@@ -173,8 +164,8 @@ export function PayoutAssistantCard({
               <div>
                 <div style={{ fontWeight: 600 }}>All policy checks passed</div>
                 <div style={{ fontSize: "0.77rem" }}>
-                  Indicative Textile FX preview is ready. Click Review &amp; Approve to confirm and
-                  record a simulated Demo payout (no funds move).
+                  Textile FX preview is ready. Click Review &amp; Approve to lock a firm quote and
+                  confirm settlement on {mode === "celo-mainnet" ? "Celo Mainnet" : "Nera"}.
                 </div>
               </div>
             </div>

@@ -77,7 +77,7 @@ const PAGE_HEADERS: Record<NavSection, { title: string; subtitle: string }> = {
   activity: {
     title: "Activity & ledger",
     subtitle:
-      "Inspect recorded payouts, simulated Demo Sandbox entries, and verified onchain settlement details.",
+      "Inspect recorded payouts, transaction hashes, and verified Celo Mainnet settlement details.",
   },
   permissions: {
     title: "Agent permissions",
@@ -145,7 +145,7 @@ export function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const [mode, setMode] = useState<NetworkMode>("demo");
+  const [mode, setMode] = useState<NetworkMode>("celo-mainnet");
   const [deskTab, setDeskTab] = useState<"direct" | "copilot" | "batch">("direct");
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
 

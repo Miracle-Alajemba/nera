@@ -80,7 +80,7 @@ export async function connectReadOnlyOwnerWallet(
     return {
       status: "error",
       error:
-        "No browser wallet detected. Install or unlock an EIP-1193 wallet, or continue in Demo Sandbox without connecting.",
+        "No browser wallet detected. Install or unlock MetaMask, Rabby, or another EIP-1193 wallet.",
     };
   }
 

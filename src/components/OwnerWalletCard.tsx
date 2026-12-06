@@ -91,14 +91,14 @@ export function OwnerWalletCard({
                 ? "Verified (HTTP-only cookie + CSRF)"
                 : authenticatedOwnerAddress
                   ? `Signed in as ${authenticatedOwnerAddress.slice(0, 8)}...`
-                  : "Not signed in (Demo Sandbox only)"}
+                  : "Not signed in"}
             </span>
           </div>
         </div>
       ) : (
         <p style={{ margin: "0 0 12px", fontSize: "0.83rem", color: "var(--text-secondary)", lineHeight: 1.5 }}>
-          No owner wallet connected. Demo Sandbox and the payout parser work without connecting a
-          wallet.
+          No owner wallet connected. Connect MetaMask, Rabby, or another EVM wallet to sign in as
+          owner.
         </p>
       )}
 
